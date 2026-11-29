@@ -172,6 +172,7 @@ static win_t *window(const char *title, int x, int y, int ww, int hh)
     win_t *w = lv_malloc_zeroed(sizeof *w);
     w->x = x; w->y = y; w->w = ww; w->h = hh;
     w->win = plain(s_desk, x, y, ww, hh, C_FACE);
+    lv_obj_set_style_border_post(w->win, true, 0);   /* frame drawn over the children, so nothing covers it */
     border(w->win, C_INK, 1);
     lv_obj_t *tb = plain(w->win, 0, 0, ww - 2, TB_H, C_FACE);
     lv_obj_add_flag(tb, LV_OBJ_FLAG_CLICKABLE);
