@@ -162,6 +162,9 @@ void plat_raw_keys(plat_key_fn fn, void *arg);
 /* A full-screen app has the Tab5 to itself: while on, the sensors stop polling and the recorder
  * stops writing rows (they carry on when it's off again). */
 void plat_exclusive(bool on);
+/* Sound Meter: keep the sound-level channel (mic.level) measuring for the next few seconds
+ * (call it every second or so while showing it). */
+void plat_mic_meter(void);
 bool plat_exclusive_on(void);
 int plat_air_validity(void);
 int plat_i2c_scan(uint8_t *found, int max);

@@ -2,7 +2,7 @@
 
 | What | Where | License |
 |---|---|---|
-| tab5os components (`t5_core`, `t5_pins`, `t5_bsp`, `t5_i2c`, `t5_display`, `t5_input`, `t5_storage`, `t5_ui`, `t5_audio`, `t5_time`, `t5_usb`, `t5_camera`, `t5_battery`, `esp_driver_ppa`); IMU/power headers in `t5_compat`; `t5_wifi/hosted_compat.c`; the C6 bring-up in `t5_wifi/wifi.c` follows tab5os `t5_net/net.c`; the camera tuning file `firmware/camera/sc202cs_tab5.json` | `firmware/components/`, `firmware/camera/` | Apache-2.0, `firmware/components/LICENSE.tab5os`. Source commit: `firmware/components/TAB5OS_COMMIT` |
+| tab5os components (`t5_core`, `t5_pins`, `t5_bsp`, `t5_i2c`, `t5_display`, `t5_input`, `t5_storage`, `t5_ui`, `t5_audio`, `t5_time`, `t5_usb`, `t5_camera`, `t5_battery`, `t5_imu`, `esp_driver_ppa`); power headers in `t5_compat`; `t5_wifi/hosted_compat.c`; the C6 bring-up in `t5_wifi/wifi.c` follows tab5os `t5_net/net.c`; the camera tuning file `firmware/camera/sc202cs_tab5.json` | `firmware/components/`, `firmware/camera/` | Apache-2.0, `firmware/components/LICENSE.tab5os`. Source commit: `firmware/components/TAB5OS_COMMIT` |
 | Lua 5.4.7, unmodified (`lua.c` and `luac.c` left out) | `firmware/components/lua/` | MIT, `firmware/components/lua/LICENSE.txt` |
 | minimp3 (lieff/minimp3 at `48e3a085f0e1a99446b34614e1e7f17f09dc2e82`), unmodified headers; sha256 `minimp3.h` eb4b4481…875a, `minimp3_ex.h` ec1240ad…edcf | `firmware/components/minimp3/` | CC0 1.0, `firmware/components/minimp3/LICENSE` |
 | Melexis MLX90640 driver (melexis/mlx90640-library at `f6be7ca1d4a55146b705f3d347f84b773b29cc86`), unmodified; sha256 `MLX90640_API.c` 2c896fdd…4b075f, `MLX90640_API.h` 6cf506c4…67d6, `MLX90640_I2C_Driver.h` 9def89b1…79d3 (full hashes in `SOURCE.txt`) | `firmware/components/mlx90640/` | Apache-2.0, `firmware/components/mlx90640/LICENSE` |
@@ -16,8 +16,9 @@ Not included, but used:
 
 Changes to the tab5os files:
 - `t5_ui` drops the Material layer (`ui_md.c`) and USB HID input (`hid_input.c`).
-- IMU auto-rotate, power hooks, idle activity, autosave and the power calls `t5_battery` makes (low power, charge mode, soft off) are stubbed or reimplemented in `t5_compat`; soft off pulses `PWROFF_PULSE` the way tab5os does.
-- `t5_usb`, `t5_camera` and `t5_battery` depend on `t5_compat` instead of `t5_power` and `t5_imu`.
+- Power hooks, idle activity, autosave and the power calls `t5_battery` makes (low power, charge mode, soft off) are stubbed or reimplemented in `t5_compat`; soft off pulses `PWROFF_PULSE` the way tab5os does.
+- `t5_usb`, `t5_camera` and `t5_battery` depend on `t5_compat` instead of `t5_power`.
 - `t5_battery/battery_hw.c` borrows the chip temperature sensor's handle from Bench OS (it can only be installed once).
 - `t5_audio/decode.c` decodes MP3 through minimp3; the player task's stack grew for it.
+- `t5_imu/bmi270.c` also turns on and reads the gyro (100 Hz, +-1000 dps) for a 6-axis reading; `bmi270_config.c` is Bosch Sensortec's BMI270 configuration file (BSD-3-Clause, its notice kept). The IMU stubs left `t5_compat`, and the UI's auto-rotate is turned off (the keyboard fixes which way is up).
 - `t5_camera/camera.c` puts the ISP's red and blue gains back to 1 before each stream start. On P4 revisions before v3, esp_video folds those gains into the colour matrix and keeps the last session's values, so the camera could refuse to start (the ISP rejects matrix values past 4).

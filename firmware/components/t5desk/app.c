@@ -4,6 +4,7 @@
 #include <strings.h>
 #include <stdlib.h>
 #include "t5desk/app.h"
+#include "t5desk/alerts.h"
 #include "t5desk/lrt.h"
 #include "t5desk/mesh.h"
 #include "t5desk/rec.h"
@@ -256,6 +257,7 @@ void desk_start(void)
     app_suite_register();
     app_luatools_register();
     bench_apps_register();
+    alerts_init();
     static bool icons_done;
     if (!icons_done) {
         icons_done = true;

@@ -1,0 +1,9 @@
+# The Tab5's own sensors: Motion and Sound Meter
+wait 8000
+open motion
+wait 1500
+shot o01-motion
+key w ctrl
+open meter
+wait 3000
+shot o02-meter

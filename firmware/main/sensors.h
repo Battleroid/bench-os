@@ -13,3 +13,5 @@ void air_stats(char *buf, size_t n);
 /* thermal.c */
 void thermal_start(i2c_master_bus_handle_t bus);
 void thermal_stats(char *buf, size_t n);
+/* onboard.c: the Tab5's own IMU, battery and microphones */
+void onboard_start(void);

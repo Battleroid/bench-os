@@ -12,6 +12,8 @@ void app_find_register(void);
 void app_graph_register(void);
 void app_thermal_register(void);
 void app_air_register(void);
+void app_motion_register(void);
+void app_meter_register(void);
 
 void app_suite_register(void)
 {
@@ -26,4 +28,6 @@ void app_suite_register(void)
     app_graph_register();
     app_thermal_register();
     app_air_register();
+    app_motion_register();
+    app_meter_register();
 }

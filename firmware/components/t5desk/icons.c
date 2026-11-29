@@ -138,8 +138,14 @@ static const op_t IC_GAME[] = { C(9, 18, 6, 0xc4c4c4, 0), C(23, 18, 6, 0xc4c4c4,
     L(9, 12, 23, 12, 0, 10), C(9, 18, 5, 0xc4c4c4, NONE), C(23, 18, 5, 0xc4c4c4, NONE),
     R(7, 16, 6, 2, 0x3a3a3a, NONE), R(9, 14, 2, 6, 0x3a3a3a, NONE), C(21, 19, 1, 0xc42d16, NONE), C(25, 16, 1, 0x1f3fd6, NONE), END };
 
+/* onboard sensors: a round bubble level; a meter with a needle */
+static const op_t IC_MOTION[] = { C(16, 16, 12, 0xe8f2e0, 0), C(16, 16, 6, NONE, 0x808080), L(4, 16, 28, 16, 0x808080, 10),
+    L(16, 4, 16, 28, 0x808080, 10), C(19, 13, 3, 0x0b7a5c, 0), END };
+static const op_t IC_METER[] = { R(3, 7, 26, 18, 0xffffff, 0), R(6, 20, 3, 3, 0x0b7a5c, NONE), R(10, 17, 3, 6, 0x0b7a5c, NONE),
+    R(14, 14, 3, 9, 0x0b7a5c, NONE), R(18, 11, 3, 12, 0xb07d00, NONE), R(22, 10, 3, 13, 0xc42d16, NONE), END };
+
 static const struct { const char *name; const op_t *ops; } ICONS[] = {
-    { "thermal", IC_THERMAL }, { "air", IC_AIR }, { "game", IC_GAME },
+    { "thermal", IC_THERMAL }, { "air", IC_AIR }, { "game", IC_GAME }, { "motion", IC_MOTION }, { "meter", IC_METER },
     { "apps", IC_APPS }, { "calc", IC_CALC }, { "sticky", IC_STICKY }, { "clock", IC_CLOCK }, { "picture", IC_PICTURE }, { "find", IC_FIND },
     { "calendar", IC_CALENDAR }, { "puzzle", IC_PUZZLE }, { "keyboard", IC_KEYBOARD }, { "graph", IC_GRAPH },
     { "bench", IC_BENCH },

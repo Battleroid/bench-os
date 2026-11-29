@@ -379,13 +379,18 @@ static void default_cfg(dash_t *d)
     d->win_idx = 1;
     d->fx = 0.56f; d->fy = 0.52f;
     static const pc_type_t types[MAXP] = { PC_LINE, PC_GAUGE, PC_STAT, PC_BAR };
-    int n = tsdb_count();
+    /* the first channels, but never the microphone: a chart showing it keeps the mic open */
+    int pick[TSDB_MAX_CH], n = 0;
+    for (int i = 0; i < tsdb_count(); i++) {
+        tsdb_info_t in;
+        if (tsdb_info(i, &in) && strncmp(in.id, "mic.", 4)) pick[n++] = i;
+    }
     for (int i = 0; i < MAXP; i++) {
         memset(&d->cfg[i], 0, sizeof d->cfg[i]);
         d->cfg[i].type = types[i];
         if (n) {
             tsdb_info_t in;
-            tsdb_info(i % n, &in);
+            tsdb_info(pick[i % n], &in);
             snprintf(d->cfg[i].ch[0], 32, "%s", in.id);
             d->cfg[i].ns = 1;
         }

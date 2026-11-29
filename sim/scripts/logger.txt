@@ -1,0 +1,16 @@
+# Data Logger: every channel, its chart, an alert, recording
+wait 20000
+open recorder
+wait 1500
+shot g01-logger
+tap 1037 380
+type 27
+tap 1150 426
+wait 4000
+shot g02-alert
+key enter
+wait 500
+shot g03-after
+tap 990 430
+wait 500
+shot g04-cleared

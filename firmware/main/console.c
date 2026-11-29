@@ -141,8 +141,11 @@ static int cmd_sensors(int argc, char **argv)
         float v;
         uint32_t t;
         if (!tsdb_info(i, &in)) continue;
-        if (tsdb_last(i, &v, &t)) printf("  %-16s %10.*f %-5s %s%s age=%lums\n", in.id, in.decimals, v, in.unit, in.source, in.live ? "" : " (gone)", (unsigned long)((uint32_t)(esp_timer_get_time() / 1000) - t));
-        else printf("  %-16s        --       %s\n", in.id, in.source);
+        uint32_t now = (uint32_t)(esp_timer_get_time() / 1000), seen = tsdb_seen(i);
+        char want[24] = "";
+        if (seen) snprintf(want, sizeof want, " wanted=%lums", (unsigned long)(now - seen));   /* last asked for (charts, logs, alerts) */
+        if (tsdb_last(i, &v, &t)) printf("  %-16s %10.*f %-5s %s%s age=%lums%s\n", in.id, in.decimals, v, in.unit, in.source, in.live ? "" : " (gone)", (unsigned long)(now - t), want);
+        else printf("  %-16s        --       %s%s\n", in.id, in.source, want);
     }
     return 0;
 }

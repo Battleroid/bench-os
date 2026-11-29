@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "t5desk/pchart.h"
+#include "t5desk/alerts.h"
 #include "t5desk/plat.h"
 #include "t5desk/theme.h"
 #include "t5desk/tsdb.h"
@@ -109,6 +110,14 @@ static void draw_line(pc_t *p, lv_layer_t *layer, lv_area_t *a)
         npts[s] = tsdb_query(chs[s], from, now, maxp, pts[s]);
         for (int i = 0; i < npts[s]; i++) { lo = fminf(lo, pts[s][i].min); hi = fmaxf(hi, pts[s][i].max); }
     }
+    alert_t al[PC_MAX_SERIES];                                /* alert thresholds: shown, and kept in view */
+    bool has_al[PC_MAX_SERIES];
+    for (int s = 0; s < p->cfg.ns; s++) {
+        has_al[s] = alert_get(p->cfg.ch[s], &al[s]);
+        if (!has_al[s] || !isfinite(lo)) continue;
+        if (al[s].has_above) { lo = fminf(lo, al[s].above); hi = fmaxf(hi, al[s].above); }
+        if (al[s].has_below) { lo = fminf(lo, al[s].below); hi = fmaxf(hi, al[s].below); }
+    }
     if (p->cfg.fixed_y) { lo = p->cfg.ymin; hi = p->cfg.ymax; }
     if (!isfinite(lo)) { text(layer, "waiting for data", (L + R) / 2, (T + B) / 2 - PT(6), T5F_LABEL, C_INK2, LV_TEXT_ALIGN_CENTER, R - L); return; }
     if (hi - lo < 1e-3f) { lo -= 0.5f; hi += 0.5f; }
@@ -128,6 +137,20 @@ static void draw_line(pc_t *p, lv_layer_t *layer, lv_area_t *a)
     text(layer, "now", R, B + PT(2), T5F_LABEL, C_INK2, LV_TEXT_ALIGN_RIGHT, PT(40));
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
+    for (int s = 0; s < p->cfg.ns; s++) {                    /* thresholds: red dashes across the plot */
+        if (!has_al[s]) continue;
+        for (int k = 0; k < 2; k++) {
+            if (!(k ? al[s].has_below : al[s].has_above)) continue;
+            float v = k ? al[s].below : al[s].above;
+            if (v < lo || v > hi) continue;
+            float y = B - (B - T) * (v - lo) / (hi - lo);
+            d.color = lv_color_hex(C_DOWN);
+            d.width = LV_MAX(1, ui_hair());
+            d.dash_width = PT(4); d.dash_gap = PT(3);
+            d.p1 = (lv_point_precise_t){ L, y }; d.p2 = (lv_point_precise_t){ R, y };
+            lv_draw_line(layer, &d);
+        }
+    }
     d.width = PT(2) + 1;
     d.round_start = d.round_end = 1;
     for (int s = p->cfg.ns - 1; s >= 0; s--) {
@@ -142,7 +165,13 @@ static void draw_line(pc_t *p, lv_layer_t *layer, lv_area_t *a)
                 float y1 = B - (B - T) * (pts[s][i].max - lo) / (hi - lo), y2 = B - (B - T) * (pts[s][i].min - lo) / (hi - lo);
                 fill(layer, (int)x - ui_hair(), (int)y1, (int)x + ui_hair(), (int)y2, PC_SERIES_COLORS[s], LV_OPA_30);
             }
-            if (i) { d.p2 = (lv_point_precise_t){ x, y }; lv_draw_line(layer, &d); }
+            if (i) {
+                float v = pts[s][i].avg;                      /* past an alert's threshold: that stretch in red */
+                bool past = has_al[s] && ((al[s].has_above && v > al[s].above) || (al[s].has_below && v < al[s].below));
+                d.color = lv_color_hex(past ? C_DOWN : PC_SERIES_COLORS[s]);
+                d.p2 = (lv_point_precise_t){ x, y };
+                lv_draw_line(layer, &d);
+            }
             d.p1 = (lv_point_precise_t){ x, y };
         }
     }

@@ -23,6 +23,7 @@
 #include "console.h"
 #include "sound.h"
 #include "sensors.h"
+#include "t5_imu/t5_imu.h"
 
 static const char *TAG = "boot";
 #define FW_VERSION "0.2.0"
@@ -124,12 +125,15 @@ void app_main(void)
     step("usb", t5_usb_init());
     step("ui", t5_ui_init());
     step("rotation 270", t5_ui_set_rotation(T5_ROT_270));   /* right way up above the keyboard */
+    t5_ui_set_auto_rotate(false);                           /* fixed: the keyboard sets which way is up */
     sound_init();
     sound_set_volume(plat_setting_get("volume", 60));
     step("keyboard", t5kbd_init());
     t5kbd_set_hook(key_event, NULL);
     sensors_start();
     step("battery", t5_battery_init());                     /* the INA226 gauge, 1 Hz */
+    step("imu", t5_imu_start());                            /* the BMI270 (6-axis); onboard.c publishes it */
+    onboard_start();
     step("desktop", t5_ui_sync(build, NULL, 8000));
     t5_display_set_brightness(plat_setting_get("bright", 80));
     t5_ui_reveal();                                          /* backlight on once the first frame is drawn */

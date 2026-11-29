@@ -394,6 +394,17 @@ int plat_thermal_rate(int hz, bool *limited)
     if (limited) *limited = false;
     return s_th_hz;
 }
+static int s_ob[12];
+static void sim_onboard(lv_timer_t *t)
+{
+    (void)t;
+    float s = sim_ms() / 1000.f, ay = 0.05f * sinf(s / 3), az = -0.99f + 0.01f * sinf(s * 2), ax = 0.6f * sinf(s * 2.1f) * 0.1f;
+    float v[12] = { ay, az, 3 * sinf(s * 1.3f), 1.5f * cosf(s), 0.4f * sinf(s * 3), atan2f(ax, sqrtf(ay * ay + az * az)) * 57.3f,
+                    atan2f(ay, -az) * 57.3f, 34.8f + 0.3f * sinf(s / 50), 78, 7.98f + 0.01f * sinf(s / 9), 310 + 25 * sinf(s / 4),
+                    -48 + 9 * sinf(s * 0.9f) + 4 * sinf(s * 3.7f) };
+    for (int i = 0; i < 12; i++) if (i < 8 || i == 11 || ((int)(sim_ms() / 100) % 10) == 0) tsdb_push(s_ob[i], sim_ms(), v[i]);
+}
+void plat_mic_meter(void) {}
 void sim_sensors_start(void)
 {
     s_ch_t = tsdb_channel("bmp390.temp", "Temperature", "\xc2\xb0""C", "BMP390 @ 0x77", 2);
@@ -410,6 +421,17 @@ void sim_sensors_start(void)
     s_ch_tmax = tsdb_channel("mlx90640.max", "Hottest spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
     s_ch_tmin = tsdb_channel("mlx90640.min", "Coldest spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
     s_ch_tmid = tsdb_channel("mlx90640.mid", "Centre spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
+    /* the Tab5's own sensors (onboard.c on the device) */
+    static const char *const OB[][4] = {
+        { "imu.ay", "Accel Y", "g", "3" }, { "imu.az", "Accel Z", "g", "3" },
+        { "imu.gx", "Rotation X", "\xc2\xb0/s", "1" }, { "imu.gy", "Rotation Y", "\xc2\xb0/s", "1" }, { "imu.gz", "Rotation Z", "\xc2\xb0/s", "1" },
+        { "imu.pitch", "Pitch", "\xc2\xb0", "1" }, { "imu.roll", "Roll", "\xc2\xb0", "1" }, { "imu.temp", "Inside temp", "\xc2\xb0""C", "1" },
+        { "bat.pct", "Battery", "%", "0" }, { "bat.v", "Battery voltage", "V", "2" }, { "bat.ma", "Battery current", "mA", "0" },
+        { "mic.level", "Sound level", "dBFS", "1" },
+    };
+    for (int i = 0; i < 12; i++)
+        s_ob[i] = tsdb_channel(OB[i][0], OB[i][1], OB[i][2], i < 8 ? "BMI270 (inside)" : i < 11 ? "INA226 (battery)" : "Microphones (inside)", OB[i][3][0] - '0');
+    lv_timer_create(sim_onboard, 100, NULL);
     lv_timer_create(sim_sense, 100, NULL);
     lv_timer_create(sim_air, 2000, NULL);
     s_th_timer = lv_timer_create(sim_thermal, 250, NULL);

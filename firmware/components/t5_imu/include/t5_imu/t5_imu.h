@@ -35,6 +35,11 @@ t5_imu_status_t t5_imu_status(void);
 int t5_imu_attempts(void);
 
 t5_err_t t5_imu_read_accel(t5_imu_accel_t *out);
+/* Bench OS: the gyro, tenths of a degree a second, chip axes (+-1000 dps) */
+typedef struct {
+    int16_t x, y, z;
+} t5_imu_gyro_t;
+t5_err_t t5_imu_read_gyro(t5_imu_gyro_t *out);
 /* Die temperature in centi-degrees C. */
 t5_err_t t5_imu_read_temp(int32_t *centi_c);
 
