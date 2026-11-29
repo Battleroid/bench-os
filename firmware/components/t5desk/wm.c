@@ -168,7 +168,7 @@ static void geometry_px(wm_win_t *w, int *x, int *y, int *ww, int *hh)
     if (w->zoomed) {
         *x = 0; *y = PT(MENU_PT);
         *ww = PT(ui_screen_w());
-        *hh = PT(ui_screen_h() - MENU_PT);
+        *hh = PT(ui_screen_h() - MENU_PT - STRIP_PT);   /* stops above the control strip */
     } else {
         *x = PT(w->x); *y = PT(w->y); *ww = PT(w->w); *hh = PT(w->h);
     }
@@ -985,14 +985,14 @@ static void on_dicon(lv_event_t *e)
 
 static void desk_icons_build(void)
 {
-    int y = MENU_PT + 8, x = ui_screen_w() - 70;
+    int y = MENU_PT + 8, x = ui_screen_w() - 78;
     for (int i = 0; i < s_icons_n; i++) {
         bool trash = !strcmp(s_icons[i].icon, "trash");
         int iy = trash ? ui_screen_h() - 58 : y;
         lv_obj_t *c = lv_obj_create(s_desk);
         lv_obj_remove_style_all(c);
         lv_obj_set_pos(c, PT(x), PT(iy));
-        lv_obj_set_size(c, PT(66), LV_SIZE_CONTENT);
+        lv_obj_set_size(c, PT(76), LV_SIZE_CONTENT);
         lv_obj_set_layout(c, LV_LAYOUT_FLEX);
         lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);

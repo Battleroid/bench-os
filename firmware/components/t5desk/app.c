@@ -43,11 +43,14 @@ static void populate(void)
     wm_add_system_item("Restart...", restart_ask, NULL);
 }
 
+static void open_start(lv_timer_t *t) { (void)t; app_open("dashboards", NULL); }
+
 void desk_start(void)
 {
     app_about_register();
     app_panels_register();
     app_notes_register();
+    app_dashboards_register();
     /* later milestones register more here (dashboards, files, recorder, lua) */
     static bool icons_done;
     if (!icons_done) {
@@ -55,12 +58,15 @@ void desk_start(void)
         const plat_volume_t *v;
         int nv = plat_volumes(&v);
         for (int i = 0; i < nv; i++) wm_desktop_icon(v[i].label, v[i].icon, icon_open, (void *)"files");
+        wm_desktop_icon("Dashboards", "dashboards", icon_open, (void *)"dashboards");
         wm_desktop_icon("Trash", "trash", icon_open, (void *)"files");
         populate();
     }
     wm_init();
     wm_set_wallpaper(plat_setting_get("wall", 0));
-    app_open("notes", NULL);
+    /* the bench dashboard opens once the sensor service has had a moment to find sensors */
+    lv_timer_t *t = lv_timer_create(open_start, 1500, NULL);
+    lv_timer_set_repeat_count(t, 1);
 }
 
 static void restart_async(void *p)

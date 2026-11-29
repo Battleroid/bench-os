@@ -125,6 +125,9 @@ int main(int argc, char **argv)
     lv_indev_set_read_cb(k, key_read);
     lv_indev_set_group(k, g);
 
+    extern void sim_sensors_start(void);
+    sim_sensors_start();
+    run_ms(120000);          /* two minutes of sensor history before the desktop starts */
     desk_start();
     run_ms(300);
 

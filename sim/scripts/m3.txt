@@ -1,0 +1,15 @@
+open dashboards
+wait 1500
+shot m3-01-dashboard
+# zoom the dashboard window
+key z ctrl
+wait 800
+shot m3-02-zoomed
+# crosshair on the line chart
+press 300 260
+move 420 260
+shot m3-03-crosshair
+release
+key e ctrl
+wait 500
+shot m3-04-configure

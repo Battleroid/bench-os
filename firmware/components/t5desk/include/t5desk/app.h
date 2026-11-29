@@ -28,3 +28,4 @@ int wm_wallpaper(void);
 void app_about_register(void);
 void app_panels_register(void);
 void app_notes_register(void);
+void app_dashboards_register(void);

@@ -88,3 +88,24 @@ bool plat_volume_space(const char *path, uint64_t *total, uint64_t *free_bytes)
 void plat_restart(void) { esp_restart(); }
 
 void plat_ui_async(void (*fn)(void *), void *arg) { t5_ui_async(fn, arg); }
+
+/* ---- lock and paths ---- */
+#include <errno.h>
+#include <sys/stat.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+static SemaphoreHandle_t s_lock;
+void plat_lock(void)
+{
+    if (!s_lock) s_lock = xSemaphoreCreateRecursiveMutex();
+    xSemaphoreTakeRecursive(s_lock, portMAX_DELAY);
+}
+void plat_unlock(void) { xSemaphoreGiveRecursive(s_lock); }
+const char *plat_path(const char *v, char *buf, size_t n) { snprintf(buf, n, "%s", v); return buf; }
+void plat_mkdir(const char *p)
+{
+    char b[160];
+    snprintf(b, sizeof b, "%s", p);
+    for (char *c = b + 1; *c; c++) if (*c == '/') { *c = 0; mkdir(b, 0775); *c = '/'; }
+    mkdir(b, 0775);
+}

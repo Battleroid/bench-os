@@ -17,5 +17,12 @@ typedef struct { const char *path, *label, *icon; bool removable; } plat_volume_
 int plat_volumes(const plat_volume_t **out);
 bool plat_volume_space(const char *path, uint64_t *total, uint64_t *free_bytes);
 void plat_restart(void);
+/* One global lock for data shared with background tasks (the time-series store). */
+void plat_lock(void);
+void plat_unlock(void);
+/* Map a device path ("/data/...", "/sd/...") to a real one (identity on the device; a folder
+ * under sim/root in the simulator). Returns buf. */
+const char *plat_path(const char *vpath, char *buf, size_t n);
+void plat_mkdir(const char *real_path);   /* creates parents too; real path from plat_path */
 /* Run fn on the UI task later (from any task). */
 void plat_ui_async(void (*fn)(void *), void *arg);

@@ -1,0 +1,36 @@
+#pragma once
+/* Time-series store: every sensor channel keeps recent raw samples plus min/max/average
+ * buckets at 10 s and 60 s, so a chart can draw the last minute or the last day quickly.
+ * Writers (sensor tasks) and readers (charts on the UI task) may run concurrently. */
+#include <stdbool.h>
+#include <stdint.h>
+
+#define TSDB_MAX_CH 32
+
+typedef struct {
+    char id[32];        /* "bmp390.temp" */
+    char name[32];      /* "Temperature" */
+    char unit[12];      /* "\xc2\xb0""C" */
+    char source[24];    /* "BMP390 @ 0x77" */
+    uint8_t decimals;   /* display precision */
+    bool live;          /* sensor currently answering */
+} tsdb_info_t;
+
+typedef struct {
+    uint32_t t;         /* ms since boot, bucket start for aggregates */
+    float min, max, avg;
+} tsdb_pt_t;
+
+/* Returns the channel index (existing one when id matches), or -1 when full. */
+int tsdb_channel(const char *id, const char *name, const char *unit, const char *source, int decimals);
+int tsdb_find(const char *id);
+void tsdb_set_live(int ch, bool live);
+void tsdb_push(int ch, uint32_t t_ms, float v);
+int tsdb_count(void);
+bool tsdb_info(int ch, tsdb_info_t *out);
+bool tsdb_last(int ch, float *v, uint32_t *t_ms);
+/* Points covering [from, to] ms, at most max of them: raw samples when they fit, otherwise
+ * buckets (min/max kept, so peaks survive downsampling). Returns the count written. */
+int tsdb_query(int ch, uint32_t from_ms, uint32_t to_ms, int max, tsdb_pt_t *out);
+/* min / max / average of the raw window [from, to]. False when no samples. */
+bool tsdb_stats(int ch, uint32_t from_ms, uint32_t to_ms, float *mn, float *mx, float *avg);

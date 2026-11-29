@@ -34,3 +34,37 @@ bool plat_volume_space(const char *path, uint64_t *t, uint64_t *f)
 }
 void plat_restart(void) { printf("RESTART requested\n"); }
 void plat_ui_async(void (*fn)(void *), void *arg) { lv_async_call(fn, arg); }
+
+/* ---- simulator-only: locks, paths, fake sensors ---- */
+#include <math.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include "t5desk/tsdb.h"
+void plat_lock(void) {}
+void plat_unlock(void) {}
+const char *plat_path(const char *v, char *buf, size_t n) { snprintf(buf, n, "sim/root%s", v); return buf; }
+void plat_mkdir(const char *p)
+{
+    char b[256];
+    snprintf(b, sizeof b, "%s", p);
+    for (char *c = b + 1; *c; c++) if (*c == '/') { *c = 0; mkdir(b, 0775); *c = '/'; }
+    mkdir(b, 0775);
+}
+static int s_ch_t, s_ch_p, s_ch_c, s_ch_a;
+static void sim_sense(lv_timer_t *t)
+{
+    (void)t;
+    float s = sim_ms() / 1000.f;
+    tsdb_push(s_ch_t, sim_ms(), 27.3f + 0.9f * sinf(s / 40) + 0.05f * sinf(s * 3.1f));
+    tsdb_push(s_ch_p, sim_ms(), 1019.25f + 0.35f * cosf(s / 60) + 0.02f * sinf(s * 1.7f));
+    tsdb_push(s_ch_a, sim_ms(), 0.6f * sinf(s * 2.1f) + 0.12f * sinf(s * 9.3f));
+    tsdb_push(s_ch_c, sim_ms(), 44.f + 1.5f * sinf(s / 25));
+}
+void sim_sensors_start(void)
+{
+    s_ch_t = tsdb_channel("bmp390.temp", "Temperature", "\xc2\xb0""C", "BMP390 @ 0x77", 2);
+    s_ch_p = tsdb_channel("bmp390.press", "Pressure", "hPa", "BMP390 @ 0x77", 2);
+    s_ch_a = tsdb_channel("imu.ax", "Accel X", "g", "BMI270", 3);
+    s_ch_c = tsdb_channel("tab5.chip", "Chip temp", "\xc2\xb0""C", "ESP32-P4", 1);
+    lv_timer_create(sim_sense, 100, NULL);
+}

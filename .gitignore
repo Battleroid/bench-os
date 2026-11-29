@@ -18,3 +18,5 @@ probes/*.log
 sim/out/
 design/fonts/local/
 firmware/components/t5fonts/local/
+*.log
+sim/root/

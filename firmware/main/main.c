@@ -17,6 +17,7 @@
 #include "t5kbd.h"
 #include "console.h"
 #include "sound.h"
+#include "sensors.h"
 
 static const char *TAG = "boot";
 #define FW_VERSION "0.2.0"
@@ -72,6 +73,7 @@ void app_main(void)
     sound_set_volume(plat_setting_get("volume", 60));
     step("keyboard", t5kbd_init());
     t5kbd_set_hook(key_event, NULL);
+    sensors_start();
     step("desktop", t5_ui_sync(build, NULL, 8000));
     t5_display_set_brightness(plat_setting_get("bright", 80));
     t5_ui_reveal();                                          /* backlight on once the first frame is drawn */
