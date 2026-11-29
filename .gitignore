@@ -1,0 +1,17 @@
+# build output
+.pio/
+build/
+managed_components/
+sdkconfig.old
+# local
+backups/
+*.bin
+!design/**
+__pycache__/
+build.log
+flash.log
+build-settarget.log
+sdkconfig
+tools/.venv/
+design/fonts/build/
+probes/*.log

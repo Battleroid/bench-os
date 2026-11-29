@@ -1,0 +1,8 @@
+# Tab5 desktop OS flash layout (16 MB). Partition table at 0x10000 (sdkconfig.board).
+# Name,     Type, SubType,  Offset,    Size,      Flags
+nvs,        data, nvs,      0x11000,   0x2F000,
+otadata,    data, ota,      0x40000,   0x2000,
+ota_0,      app,  ota_0,    0x50000,   0x600000,
+ota_1,      app,  ota_1,    0x650000,  0x600000,
+coredump,   data, coredump, 0xC50000,  0x40000,
+data,       data, littlefs, 0xC90000,  0x370000,

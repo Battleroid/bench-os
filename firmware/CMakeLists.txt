@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.22)
+set(SDKCONFIG_DEFAULTS "sdkconfig.board;sdkconfig.defaults")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+set(PROJECT_VER "0.0.1")
+project(tab5desk)
+# LVGL's renderer and the display pipeline keep -O2 under the size-first default.
+foreach(hot lvgl__lvgl t5_ui)
+    idf_component_get_property(hot_lib ${hot} COMPONENT_LIB)
+    target_compile_options(${hot_lib} PRIVATE -O2)
+endforeach()

@@ -1,0 +1,1 @@
+idf_component_register(SRCS "t5f_archivo_600_28.c" "t5f_archivo_700_30.c" "t5f_archivo_500_24.c" "t5f_obel_400_20.c" "t5f_obel_400_24.c" "t5f_obel_500_40.c" "t5f_obel_500_60.c" INCLUDE_DIRS "include" REQUIRES lvgl__lvgl)
