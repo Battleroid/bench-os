@@ -1,0 +1,49 @@
+# The app suite
+wait 1500
+open calc
+wait 300
+type 12+30*2=
+wait 300
+shot s01-calc
+key enter ctrl
+open sticky
+wait 300
+type Buy solder and flux
+wait 2500
+shot s02-sticky
+open clock
+wait 1500
+shot s03-clock
+open calendar
+wait 500
+key right
+key down
+shot s04-calendar
+open puzzle
+wait 500
+key left
+key up
+wait 400
+shot s05-puzzle
+open keyview
+wait 400
+type q
+shot s06-keyview
+tap 30 20
+wait 300
+shot s07-sysmenu
+open picture /sd/DCIM/Test Landscape.png
+wait 1500
+shot s08-picture
+open find
+wait 300
+type Bench
+key enter
+wait 2000
+shot s09-find
+open graph
+wait 800
+shot s10-graph
+open launcher
+wait 500
+shot s11-launcher

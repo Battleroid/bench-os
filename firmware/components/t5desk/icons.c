@@ -64,6 +64,10 @@ static const op_t IC_TRASH[] = { P(pg_trash, 0xc4c4c4, 0), R(6, 7, 20, 3, 0xdede
 static const op_t IC_FOLDER[] = { P(pg_tab, 0x9a9aff, 0), R(4, 8, 24, 19, 0x9a9aff, 0), L(5, 10, 27, 10, 0xd8d8ff, 10), END };
 static const op_t IC_DOC[] = { P(pg_doc, 0xffffff, 0), L(10, 12, 22, 12, 0x808080, 10), L(10, 15, 22, 15, 0x808080, 10),
     L(10, 18, 22, 18, 0x808080, 10), L(10, 21, 18, 21, 0x808080, 10), END };
+/* a processor: a dark square with pins on every side */
+static const op_t IC_CHIP[] = { L(11, 4, 11, 28, 0x808080, 14), L(16, 4, 16, 28, 0x808080, 14), L(21, 4, 21, 28, 0x808080, 14),
+    L(4, 11, 28, 11, 0x808080, 14), L(4, 16, 28, 16, 0x808080, 14), L(4, 21, 28, 21, 0x808080, 14),
+    R(7, 7, 18, 18, 0x3a3a3a, 0), R(11, 11, 10, 10, 0x5a5a5a, NONE), C(10, 10, 1, 0xdedede, NONE), END };
 static const op_t IC_APP[] = { R(5, 5, 22, 22, 0xdedede, 0), R(9, 9, 14, 14, 0x1f3fd6, 0), END };
 static const op_t IC_LUA[] = { P(pg_doc, 0xffffff, 0), C(16, 18, 6, 0x1f3fd6, 0), C(20, 14, 2, 0xffffff, NONE), END };
 static const op_t IC_CHART[] = { P(pg_doc, 0xffffff, 0), L(10, 24, 14, 18, 0x1f3fd6, 15), L(14, 18, 17, 21, 0x1f3fd6, 15),
@@ -95,12 +99,49 @@ static const op_t IC_BENCH[] = { C(16, 16, 14, 0x1f3fd6, 0), C(16, 16, 11, 0xfaf
     L(16, 5, 16, 8, 0, 15), L(24, 9, 22, 11, 0, 15), L(26, 19, 24, 18, 0xc42d16, 15), L(16, 17, 23, 10, 0xc42d16, 25),
     C(16, 17, 2, 0, NONE), R(11, 22, 10, 3, 0xffd23f, 0), END };
 
+/* the app suite (original drawings) */
+static const int8_t pg_fold[] = { 5, 5, 27, 5, 27, 21, 21, 27, 5, 27 };
+static const int8_t pg_corner[] = { 21, 27, 21, 21, 27, 21 };
+static const int8_t pg_mount[] = { 6, 24, 13, 14, 18, 20, 21, 17, 26, 24 };
+static const int8_t pg_handle[] = { 18, 20, 21, 18, 28, 26, 26, 28 };
+static const op_t IC_APPS[] = { P(pg_tab, 0x9a9aff, 0), R(4, 8, 24, 19, 0x9a9aff, 0), R(8, 13, 5, 5, 0xffd23f, 0), R(14, 13, 5, 5, 0x45d6a5, 0),
+    R(20, 13, 5, 5, 0xc42d16, 0), R(8, 19, 5, 5, 0x1f3fd6, 0), R(14, 19, 5, 5, 0xffffff, 0), END };
+static const op_t IC_CALC[] = { R(7, 3, 19, 26, 0xc4c4c4, 0), R(10, 6, 13, 6, 0x9fb59a, 0), R(10, 15, 3, 3, 0xffffff, 0), R(15, 15, 3, 3, 0xffffff, 0),
+    R(20, 15, 3, 3, 0xffd23f, 0), R(10, 20, 3, 3, 0xffffff, 0), R(15, 20, 3, 3, 0xffffff, 0), R(20, 20, 3, 3, 0xffd23f, 0),
+    R(10, 25, 8, 2, 0xffffff, 0), R(20, 25, 3, 2, 0x1f3fd6, 0), END };
+static const op_t IC_STICKY[] = { P(pg_fold, 0xfff27a, 0), P(pg_corner, 0xe0c84a, 0), L(9, 11, 23, 11, 0x8a7a2a, 10), L(9, 15, 23, 15, 0x8a7a2a, 10),
+    L(9, 19, 18, 19, 0x8a7a2a, 10), END };
+static const op_t IC_CLOCK[] = { C(16, 16, 12, 0xffffff, 0), C(16, 16, 10, NONE, 0xc4c4c4), L(16, 16, 16, 9, 0, 20), L(16, 16, 21, 19, 0, 15),
+    C(16, 16, 1, 0xc42d16, NONE), END };
+static const op_t IC_PICTURE[] = { R(3, 6, 26, 20, 0xffffff, 0), R(5, 8, 22, 16, 0xb9d4ff, NONE), C(22, 12, 3, 0xffd23f, NONE),
+    P(pg_mount, 0x0b7a5c, NONE), END };
+static const op_t IC_FIND[] = { P(pg_handle, 0x6e695f, 0), C(13, 13, 9, 0xd8e6ff, 0), C(13, 13, 6, NONE, 0x808080), L(9, 11, 11, 9, 0xffffff, 15), END };
+static const op_t IC_CALENDAR[] = { R(5, 5, 22, 23, 0xffffff, 0), R(5, 5, 22, 6, 0xc42d16, 0), R(10, 3, 2, 5, 0x6e695f, NONE), R(20, 3, 2, 5, 0x6e695f, NONE),
+    L(5, 16, 27, 16, 0xc4c4c4, 10), L(5, 21, 27, 21, 0xc4c4c4, 10), L(12, 11, 12, 28, 0xc4c4c4, 10), L(19, 11, 19, 28, 0xc4c4c4, 10),
+    R(20, 17, 6, 4, 0x8d9fff, NONE), END };
+static const op_t IC_PUZZLE[] = { R(4, 4, 24, 24, 0x6e695f, 0), R(6, 6, 6, 6, 0xffd23f, 0), R(13, 6, 6, 6, 0x45d6a5, 0), R(20, 6, 6, 6, 0x8d9fff, 0),
+    R(6, 13, 6, 6, 0x8d9fff, 0), R(13, 13, 6, 6, 0xffd23f, 0), R(20, 13, 6, 6, 0x45d6a5, 0), R(6, 20, 6, 6, 0x45d6a5, 0), R(13, 20, 6, 6, 0x8d9fff, 0), END };
+static const op_t IC_KEYBOARD[] = { R(2, 10, 28, 14, 0xc4c4c4, 0), R(5, 13, 3, 3, 0xffffff, 0), R(9, 13, 3, 3, 0xffffff, 0), R(13, 13, 3, 3, 0xffffff, 0),
+    R(17, 13, 3, 3, 0xffffff, 0), R(21, 13, 3, 3, 0xffffff, 0), R(25, 13, 3, 3, 0xffd23f, 0), R(7, 18, 3, 3, 0xffffff, 0), R(11, 18, 11, 3, 0xffffff, 0),
+    R(23, 18, 3, 3, 0xffffff, 0), END };
+static const op_t IC_GRAPH[] = { R(3, 3, 26, 26, 0xffffff, 0), L(6, 16, 26, 16, 0x808080, 10), L(9, 6, 9, 26, 0x808080, 10),
+    L(6, 21, 10, 12, 0xc42d16, 20), L(10, 12, 14, 9, 0xc42d16, 20), L(14, 9, 18, 13, 0xc42d16, 20), L(18, 13, 22, 21, 0xc42d16, 20), L(22, 21, 26, 23, 0xc42d16, 20), END };
+/* the backpack's sensor apps: a heat spot in a dark frame; a cloud with drifting specks */
+static const op_t IC_THERMAL[] = { R(3, 6, 26, 20, 0x17150f, 0), R(5, 8, 22, 16, 0x20005a, NONE), C(16, 16, 7, 0xb4146e, NONE),
+    C(16, 16, 5, 0xe6461e, NONE), C(16, 16, 3, 0xfa9600, NONE), C(16, 16, 1, 0xffdc3c, NONE), L(22, 4, 25, 4, 0, 15), END };
+static const op_t IC_AIR[] = { C(11, 19, 6, 0xd8e6ff, 0), C(18, 14, 7, 0xd8e6ff, 0), C(24, 19, 5, 0xd8e6ff, 0), R(8, 19, 18, 6, 0xd8e6ff, NONE),
+    C(11, 19, 5, 0xd8e6ff, NONE), C(18, 14, 6, 0xd8e6ff, NONE), C(24, 19, 4, 0xd8e6ff, NONE), L(8, 25, 25, 25, 0, 10),
+    C(6, 9, 1, 0x0b7a5c, NONE), C(11, 6, 1, 0x0b7a5c, NONE), C(27, 9, 1, 0x0b7a5c, NONE), END };
+
 static const struct { const char *name; const op_t *ops; } ICONS[] = {
+    { "thermal", IC_THERMAL }, { "air", IC_AIR },
+    { "apps", IC_APPS }, { "calc", IC_CALC }, { "sticky", IC_STICKY }, { "clock", IC_CLOCK }, { "picture", IC_PICTURE }, { "find", IC_FIND },
+    { "calendar", IC_CALENDAR }, { "puzzle", IC_PUZZLE }, { "keyboard", IC_KEYBOARD }, { "graph", IC_GRAPH },
     { "bench", IC_BENCH },
     { "files", IC_FILES }, { "dashboards", IC_DASH }, { "recorder", IC_REC }, { "mesh", IC_MESH }, { "media", IC_MEDIA },
     { "sound", IC_SOUND }, { "camera", IC_CAMERA }, { "console", IC_CONSOLE }, { "editor", IC_EDITOR }, { "panels", IC_PANELS },
     { "internal", IC_INTERNAL }, { "sd", IC_SD }, { "usb", IC_USB }, { "trash", IC_TRASH }, { "folder", IC_FOLDER },
-    { "doc", IC_DOC }, { "app", IC_APP }, { "lua", IC_LUA }, { "chart", IC_CHART }, { "bright", IC_BRIGHT }, { "lock", IC_LOCK }, { "speaker", IC_SPEAKER },
+    { "doc", IC_DOC }, { "chip", IC_CHIP }, { "app", IC_APP }, { "lua", IC_LUA }, { "chart", IC_CHART }, { "bright", IC_BRIGHT }, { "lock", IC_LOCK }, { "speaker", IC_SPEAKER },
     { "c_line", IC_C_LINE }, { "c_bars", IC_C_BARS }, { "c_hist", IC_C_HIST }, { "c_gauge", IC_C_GAUGE }, { "c_stat", IC_C_STAT },
 };
 

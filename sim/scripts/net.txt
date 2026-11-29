@@ -1,0 +1,24 @@
+# Network panel: scan, choose a secured network, type its password, join
+wait 1500
+open panels network
+wait 3500
+shot n01-networks
+tap 215 294
+wait 300
+tap 770 613
+wait 500
+type bench-tes
+shot n02-password
+type t
+key enter
+wait 600
+shot n03-joining
+wait 2500
+shot n04-joined
+tap 215 338
+wait 300
+tap 770 613
+wait 2000
+tap 215 294
+wait 3000
+shot n05-saved

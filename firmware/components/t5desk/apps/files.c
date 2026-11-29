@@ -74,7 +74,7 @@ static const char *kind_of(const entry_t *e)
     if (ext_is(e->name, "lua")) return "Lua script";
     if (ext_is(e->name, "txt") || ext_is(e->name, "md") || ext_is(e->name, "log")) return "text";
     if (ext_is(e->name, "wav") || ext_is(e->name, "mp3")) return "sound";
-    if (ext_is(e->name, "jpg") || ext_is(e->name, "png")) return "picture";
+    if (ext_is(e->name, "jpg") || ext_is(e->name, "png") || ext_is(e->name, "bmp")) return "picture";
     if (ext_is(e->name, "avi")) return "movie";
     return "document";
 }
@@ -86,7 +86,7 @@ static const char *icon_of(const entry_t *e)
     if (ext_is(e->name, "csv")) return "chart";
     if (ext_is(e->name, "lua")) return "lua";
     if (ext_is(e->name, "wav") || ext_is(e->name, "mp3")) return "sound";
-    if (ext_is(e->name, "avi") || ext_is(e->name, "jpg") || ext_is(e->name, "png")) return "media";
+    if (ext_is(e->name, "avi") || ext_is(e->name, "jpg") || ext_is(e->name, "png") || ext_is(e->name, "bmp")) return "media";
     return "doc";
 }
 static void fmt_size(char *b, size_t n, long long s, bool dir)
@@ -228,6 +228,8 @@ static void open_entry(fwin_t *f, int i)
         app_open("notes", e->path);
         return;
     }
+    if (ext_is(e->name, "wav") || ext_is(e->name, "mp3") || ext_is(e->name, "avi")) { app_open("player", e->path); return; }
+    if (ext_is(e->name, "jpg") || ext_is(e->name, "jpeg") || ext_is(e->name, "png") || ext_is(e->name, "bmp")) { app_open("picture", e->path); return; }
     char m[140];
     snprintf(m, sizeof m, "\"%s\" is a %s, and no Bench OS app opens that kind of file yet.", e->name, kind_of(e));
     oops("This file can't be opened.", m);
@@ -487,13 +489,15 @@ static void build_list(fwin_t *f)
         lv_obj_add_event_cb(h, on_header, LV_EVENT_CLICKED, f);
         ui_sounds(h);
         ui_bevel(h, false);
-        lv_obj_t *l = ui_label(h, COLS[c], T5F_UI, C_INK);
+        lv_obj_t *l = ui_label(h, COLS[c], T5F_BODY, C_INK);              /* list headers: the small list font, as OS 9 */
         lv_obj_align(l, c == 0 ? LV_ALIGN_CENTER : LV_ALIGN_LEFT_MID, c == 0 ? 0 : PT(6), 0);
     }
     lv_obj_t *corner = ui_box(f->hdr, 0, 0, 16, -1, C_FACE);   /* above the scroll bar */
     lv_obj_set_height(corner, LV_PCT(100));
     lv_obj_set_flex_grow(corner, 1);
     ui_bevel(corner, false);
+    lv_obj_t *dir = ui_glyph(corner, UI_GLYPH_UP, 8, 6);                 /* the sort direction, in the corner box */
+    lv_obj_center(dir);
     f->list = list_frame(f);
     lv_obj_set_layout(f->list, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(f->list, LV_FLEX_FLOW_COLUMN);
@@ -508,9 +512,6 @@ static void build_list(fwin_t *f)
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_style_border_color(row, lv_color_hex(0xdedede), 0);
-        lv_obj_set_style_border_width(row, ui_hair(), 0);
-        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_set_user_data(row, (void *)(intptr_t)(i + 1));
         /* name column (children 0..3): triangle, icon, name, filler; then the other columns */
         lv_obj_t *tri;
@@ -518,7 +519,7 @@ static void build_list(fwin_t *f)
             tri = ui_glyph(row, is_expanded(f, en->path) ? UI_GLYPH_DISCLOSE_D : UI_GLYPH_DISCLOSE_R, 10, 10);
             lv_obj_set_style_text_color(tri, lv_color_hex(C_INK2), 0);
             lv_obj_add_flag(tri, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_set_ext_click_area(tri, PT(6));
+            lv_obj_set_ext_click_area(tri, PT(12));
             lv_obj_add_event_cb(tri, on_disclose, LV_EVENT_CLICKED, f);
         } else tri = ui_glyph(row, -1, 10, 10);
         lv_obj_set_style_margin_left(tri, PT(4 + 14 * en->depth), 0);

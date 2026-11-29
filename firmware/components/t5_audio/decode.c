@@ -3,6 +3,8 @@
  * buffer, and a player that runs a decoder into an output stream on a task
  * of its own.
  *
+ * Bench OS: MP3 added through minimp3 (CC0), in the same decoder (2026-11-29).
+ *
  * Ownership: a decoder or player an app opens is the app's resource and is
  * closed when it exits. A player's decoder and stream belong to the player
  * (not tracked on their own), so the exit cleanup closes the player, which
@@ -20,6 +22,7 @@
 #include "t5_core/log.h"
 #include "t5_core/os.h"
 #include "t5_core/res.h"
+#include "minimp3_ex.h"
 
 static const char *TAG = "t5.audio.dec";
 
@@ -28,7 +31,7 @@ static const char *TAG = "t5.audio.dec";
 #define HEAD_FIRST 4096
 #define HEAD_MAX 65536                  /* chunks before "data" past this: not a file we take */
 #define READ_FRAMES 480                 /* 10 ms at 48 kHz */
-#define PLAYER_STACK 4096
+#define PLAYER_STACK 24576               /* minimp3 keeps ~16 KB of scratch on the stack (PSRAM) */
 #define PLAYER_PRIO 6                   /* above apps (2), below audio (top) */
 #define WRITE_WAIT_MS 100
 #define STOP_WAIT_MS 1000
@@ -42,6 +45,10 @@ struct t5_audio_dec {
     t5_wav_t wav;
     uint32_t pos;                       /* bytes into the samples */
     uint8_t raw[READ_FRAMES * T5_WAV_MAX_CH * 8];
+    mp3dec_ex_t *mp3;                   /* an MP3 file: minimp3 does the work */
+    mp3dec_io_t io;
+    size_t io_off;
+    bool is_mp3;
 };
 
 /* ---- decoder ------------------------------------------------------------- */
@@ -121,10 +128,38 @@ static t5_err_t parse_head(t5_audio_dec_t *d)
         t5_err_t e = t5_wav_parse(h, n, &d->wav);
         bool mp3 = e == T5_ERR_INVALID_ARG && is_mp3(h, n);
         free(h);
-        if (mp3) return T5_ERR_NOT_SUPPORTED;          /* not in this build */
+        if (mp3) { d->is_mp3 = true; return T5_OK; }
         if (e != T5_ERR_STATE || n < cap || cap >= HEAD_MAX) return e == T5_ERR_STATE ? T5_ERR_INVALID_ARG : e;
         cap *= 4;
     }
+}
+
+/* minimp3 reads through these, from the file or the memory buffer */
+static size_t mp3_read(void *buf, size_t size, void *user)
+{
+    t5_audio_dec_t *d = user;
+    size_t n = src_read(d, d->io_off, buf, size);
+    d->io_off += n;
+    return n;
+}
+static int mp3_seek(uint64_t pos, void *user)
+{
+    t5_audio_dec_t *d = user;
+    d->io_off = (size_t)pos;
+    return 0;
+}
+static t5_err_t mp3_open(t5_audio_dec_t *d)
+{
+    d->mp3 = heap_caps_calloc(1, sizeof *d->mp3, MALLOC_CAP_SPIRAM);
+    if (!d->mp3) return T5_ERR_NO_MEM;
+    d->io = (mp3dec_io_t){ .read = mp3_read, .read_data = d, .seek = mp3_seek, .seek_data = d };
+    if (mp3dec_ex_open_cb(d->mp3, &d->io, MP3D_SEEK_TO_SAMPLE) || !d->mp3->info.hz || !d->mp3->info.channels) {
+        mp3dec_ex_close(d->mp3);
+        free(d->mp3);
+        d->mp3 = NULL;
+        return T5_ERR_INVALID_ARG;
+    }
+    return T5_OK;
 }
 
 static void dec_release(void *h)
@@ -151,7 +186,8 @@ static t5_err_t dec_open(FILE *f, const void *mem, size_t len, bool track, t5_au
     d->mem = mem;
     d->mem_len = len;
     t5_err_t e = parse_head(d);
-    if (e == T5_OK) {
+    if (e == T5_OK && d->is_mp3) e = mp3_open(d);
+    else if (e == T5_OK) {
         /* A size past the end (a streamed file says 0xffffffff): what's there. */
         size_t have = src_len(d);
         size_t avail = have > d->wav.data_off ? have - d->wav.data_off : 0;
@@ -171,7 +207,7 @@ static t5_err_t dec_open(FILE *f, const void *mem, size_t len, bool track, t5_au
 
 bool t5_audio_format_supported(t5_audio_format_t fmt)
 {
-    return fmt == T5_AUDIO_FMT_WAV;
+    return fmt == T5_AUDIO_FMT_WAV || fmt == T5_AUDIO_FMT_MP3;
 }
 
 static t5_err_t open_path(const char *path, FILE **f)
@@ -203,11 +239,22 @@ static bool dec_ok(t5_audio_dec_t *d)
 {
     return d && d->magic == DEC_MAGIC;
 }
+static uint32_t dec_rate(const t5_audio_dec_t *d) { return d->mp3 ? (uint32_t)d->mp3->info.hz : d->wav.rate; }
+static uint8_t dec_ch(const t5_audio_dec_t *d) { return d->mp3 ? (uint8_t)d->mp3->info.channels : t5_wav_out_channels(&d->wav); }
 
 t5_err_t t5_audio_dec_info(t5_audio_dec_t *d, t5_audio_info_t *out)
 {
     if (!dec_ok(d) || !out) return T5_ERR_INVALID_ARG;
     memset(out, 0, sizeof *out);
+    if (d->mp3) {
+        out->format = T5_AUDIO_FMT_MP3;
+        out->rate = (uint32_t)d->mp3->info.hz;
+        out->channels = out->file_channels = (uint8_t)d->mp3->info.channels;
+        out->bits = 16;
+        out->frames = (uint32_t)(d->mp3->samples / (uint64_t)d->mp3->info.channels);
+        out->duration_ms = (uint32_t)((uint64_t)out->frames * 1000 / out->rate);
+        return T5_OK;
+    }
     out->format = T5_AUDIO_FMT_WAV;
     out->rate = d->wav.rate;
     out->channels = t5_wav_out_channels(&d->wav);
@@ -221,6 +268,12 @@ t5_err_t t5_audio_dec_info(t5_audio_dec_t *d, t5_audio_info_t *out)
 int t5_audio_dec_read(t5_audio_dec_t *d, int16_t *pcm, size_t frames)
 {
     if (!dec_ok(d) || !pcm) return T5_ERR_INVALID_ARG;
+    if (d->mp3) {
+        size_t got = mp3dec_ex_read(d->mp3, pcm, frames * (size_t)d->mp3->info.channels);
+        /* nothing more: the end (a cut-off last frame included), unless the card itself failed */
+        if (!got && d->mp3->last_error == MP3D_E_IOERROR) return T5_ERR_IO;
+        return (int)(got / (size_t)d->mp3->info.channels);
+    }
     size_t done = 0;
     while (done < frames) {
         size_t left = (d->wav.data_len - d->pos) / d->wav.block;
@@ -240,6 +293,10 @@ int t5_audio_dec_read(t5_audio_dec_t *d, int16_t *pcm, size_t frames)
 t5_err_t t5_audio_dec_seek(t5_audio_dec_t *d, uint32_t ms)
 {
     if (!dec_ok(d)) return T5_ERR_INVALID_ARG;
+    if (d->mp3) {
+        uint64_t frame = (uint64_t)ms * (uint64_t)d->mp3->info.hz / 1000;
+        return mp3dec_ex_seek(d->mp3, frame * (uint64_t)d->mp3->info.channels) ? T5_ERR_IO : T5_OK;
+    }
     uint64_t frame = (uint64_t)ms * d->wav.rate / 1000;
     uint64_t byte = frame * d->wav.block;
     d->pos = byte > d->wav.data_len ? d->wav.data_len : (uint32_t)byte;
@@ -248,6 +305,7 @@ t5_err_t t5_audio_dec_seek(t5_audio_dec_t *d, uint32_t ms)
 
 static uint32_t dec_pos_ms(t5_audio_dec_t *d)
 {
+    if (d->mp3) return (uint32_t)(d->mp3->cur_sample / (uint64_t)d->mp3->info.channels * 1000 / (uint64_t)d->mp3->info.hz);
     return (uint32_t)((uint64_t)(d->pos / d->wav.block) * 1000 / d->wav.rate);
 }
 
@@ -256,6 +314,7 @@ t5_err_t t5_audio_dec_close(t5_audio_dec_t *d)
     if (!dec_ok(d)) return T5_ERR_INVALID_ARG;
     t5_res_remove(d);
     d->magic = 0;
+    if (d->mp3) { mp3dec_ex_close(d->mp3); free(d->mp3); }
     if (d->f) fclose(d->f);
     count_give(d->app);
     free(d);
@@ -280,7 +339,7 @@ static void player_task(void *arg)
 {
     t5_audio_player_t *p = arg;
     int16_t *pcm = heap_caps_malloc(READ_FRAMES * 2 * sizeof *pcm, MALLOC_CAP_SPIRAM);
-    uint8_t ch = t5_wav_out_channels(&p->dec->wav);
+    uint8_t ch = dec_ch(p->dec);
     bool ok = pcm != NULL;
     while (ok && !p->stop) {
         if (p->seek_ms >= 0) {
@@ -348,7 +407,7 @@ static t5_err_t play(t5_audio_dec_t *dec, t5_audio_usage_t usage, t5_audio_playe
     p->seek_ms = -1;
     p->ended = xSemaphoreCreateBinary();
     p->gone = xSemaphoreCreateBinary();
-    t5_audio_out_cfg_t cfg = { .rate = dec->wav.rate, .channels = t5_wav_out_channels(&dec->wav), .buffer_ms = 300 };
+    t5_audio_out_cfg_t cfg = { .rate = dec_rate(dec), .channels = dec_ch(dec), .buffer_ms = 300 };
     t5_err_t e = p->ended && p->gone ? T5_OK : T5_ERR_NO_MEM;
     if (e == T5_OK) e = t5_audio_out_open_usage(&cfg, usage, &p->out);
     if (e == T5_OK) {
@@ -370,7 +429,7 @@ static t5_err_t play(t5_audio_dec_t *dec, t5_audio_usage_t usage, t5_audio_playe
 /* A rate the output can't take (over 48 kHz, under 8 kHz). */
 static t5_err_t playable(t5_audio_dec_t *d)
 {
-    if (d->wav.rate >= 8000 && d->wav.rate <= 48000) return T5_OK;
+    if (dec_rate(d) >= 8000 && dec_rate(d) <= 48000) return T5_OK;
     T5_IGNORE(t5_audio_dec_close(d));
     return T5_ERR_NOT_SUPPORTED;
 }

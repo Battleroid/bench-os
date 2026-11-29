@@ -39,11 +39,15 @@ typedef struct {
     void (*on_close)(wm_win_t *w);     /* before it's deleted */
     void (*on_key)(wm_win_t *w, uint32_t key, uint8_t mods);   /* shortcuts the window wants */
     void *user;
+    void (*on_focus)(wm_win_t *w);     /* it came to the front (take the keyboard here) */
+    uint32_t tb_color;                 /* 0: the Platinum title bar; else a flat bar and frame in this colour,
+                                        * with no stripes or zoom box (sticky notes) */
 } wm_win_cfg_t;
 
 void wm_init(void);                         /* builds the desktop on the active screen */
 void wm_rebuild(void);                      /* after a UI scale change: recreate chrome, reopen windows */
 wm_win_t *wm_window(const wm_win_cfg_t *cfg);
+void wm_set_tb_color(wm_win_t *w, uint32_t rgb);     /* a tb_color window: change its colour */
 lv_obj_t *wm_content(wm_win_t *w);          /* parent for the window's contents */
 void wm_content_size(wm_win_t *w, int *w_pt, int *h_pt);
 void *wm_user(wm_win_t *w);

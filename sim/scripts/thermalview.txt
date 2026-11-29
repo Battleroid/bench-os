@@ -1,0 +1,15 @@
+# Thermal Camera's View menu: Mirror
+wait 3000
+open thermal
+wait 1200
+tap 105 18
+wait 400
+shot n04-view-menu
+tap 145 67
+wait 600
+shot n05-mirrored
+tap 105 18
+wait 400
+shot n06-view-menu2
+tap 145 67
+wait 300

@@ -1,0 +1,12 @@
+# The backpack's sensor apps: Thermal Camera and Air Quality
+wait 30000
+open thermal
+wait 1200
+shot n01-thermal
+tap 230 200
+wait 600
+shot n02-thermal-spot
+key w ctrl
+open air
+wait 1500
+shot n03-air

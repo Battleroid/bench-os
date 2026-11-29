@@ -286,3 +286,4 @@ void t5_power_tick(void);
 #ifdef __cplusplus
 }
 #endif
+void t5_compat_set_off_notice(void (*fn)(t5_off_reason_t reason));   /* Bench OS: called before the power is cut */

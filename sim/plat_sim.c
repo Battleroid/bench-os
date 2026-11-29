@@ -224,6 +224,85 @@ bool plat_camera_recording(void) { return s_cam_rec; }
 void plat_camera_status(char *b, size_t n) { snprintf(b, n, s_cam_rec ? "30 fps \xc2\xb7 3 s \xc2\xb7 2.1 MB" : "30 fps \xc2\xb7 SC202CS"); }
 
 void plat_restart(void) { printf("RESTART requested\n"); }
+uint32_t plat_unix_time(void) { return (uint32_t)time(NULL); }
+void plat_battery(plat_battery_t *b)          /* a pack at 78% on battery, about 5 h left */
+{
+    memset(b, 0, sizeof *b);
+    b->ready = true; b->percent = 78; b->minutes_left = 320; b->mv = 7720; b->ma = 410;
+}
+void plat_display_sleep(bool asleep) { printf("DISPLAY %s\n", asleep ? "asleep" : "awake"); }
+bool plat_jpeg_decode(const uint8_t *jpg, size_t len, uint16_t **rgb, int *w, int *h) { (void)jpg; (void)len; (void)rgb; (void)w; (void)h; return false; }   /* no JPEG decoder here */
+bool plat_power_off(void) { printf("POWER off requested\n"); return false; }
+void plat_usage(plat_usage_t *u)      /* steady made-up numbers shaped like the device's */
+{
+    memset(u, 0, sizeof *u);
+    u->int_total = 452 * 1024; u->int_free = 190 * 1024; u->int_largest = 96 * 1024;
+    u->ps_total = 32 * 1024 * 1024 - 1536 * 1024; u->ps_free = 23 * 1024 * 1024 + 700 * 1024; u->ps_largest = 22 * 1024 * 1024;
+    u->ncpu = 2; u->cpu[0] = 23; u->cpu[1] = 8;
+    u->uptime_s = sim_ms() / 1000;
+    u->chip = "ESP32-P4 rev 1.3, 360 MHz";
+}
+
+/* Wi-Fi: three made-up networks. "Bench Lab" takes the test password "bench-test"; joins take
+ * about a second of sim time, a scan about two. */
+static const plat_wifi_ap_t SIM_APS[] = {
+    { "Bench Lab", -42, true, false }, { "Workshop Guest", -61, false, false }, { "Neighbours 5G", -83, true, false },
+};
+static struct {
+    bool on, scanned, saved_lab;
+    int state;
+    uint32_t scan_done, join_done;
+    char ssid[33], error[64];
+    bool join_ok, remember;
+} W = { .on = true, .state = PW_IDLE };
+static void wifi_step(void)
+{
+    uint32_t now = sim_ms();
+    if (W.scan_done && now >= W.scan_done) { W.scan_done = 0; W.scanned = true; }
+    if (W.join_done && now >= W.join_done) {
+        W.join_done = 0;
+        if (W.join_ok) { W.state = PW_CONNECTED; W.error[0] = 0; if (W.remember && !strcmp(W.ssid, "Bench Lab")) W.saved_lab = true; }
+        else { W.state = PW_IDLE; snprintf(W.error, sizeof W.error, "Wrong password"); }
+    }
+}
+void plat_wifi_status(plat_wifi_status_t *s)
+{
+    wifi_step();
+    memset(s, 0, sizeof *s);
+    s->state = W.on ? W.state : PW_OFF;
+    s->enabled = W.on;
+    snprintf(s->ssid, sizeof s->ssid, "%s", W.state == PW_CONNECTED || W.state == PW_CONNECTING ? W.ssid : "");
+    if (W.state == PW_CONNECTED) { snprintf(s->ip, sizeof s->ip, "192.168.4.27"); s->rssi = -42; s->time_synced = true; }
+    snprintf(s->error, sizeof s->error, "%s", W.error);
+    snprintf(s->c6, sizeof s->c6, "1.4.1");
+}
+void plat_wifi_enable(bool on) { W.on = on; if (!on) { W.state = PW_IDLE; W.scanned = false; } }
+void plat_wifi_scan(void) { if (W.on) W.scan_done = sim_ms() + 2000; }
+bool plat_wifi_scanning(void) { wifi_step(); return W.scan_done != 0; }
+int plat_wifi_results(plat_wifi_ap_t *out, int max)
+{
+    wifi_step();
+    if (!W.scanned || !W.on) return 0;
+    int n = 0;
+    for (size_t i = 0; i < sizeof SIM_APS / sizeof SIM_APS[0] && n < max; i++) {
+        out[n] = SIM_APS[i];
+        out[n].saved = i == 0 && W.saved_lab;
+        n++;
+    }
+    return n;
+}
+void plat_wifi_join(const char *ssid, const char *pass, bool remember)
+{
+    snprintf(W.ssid, sizeof W.ssid, "%s", ssid);
+    W.state = PW_CONNECTING;
+    W.error[0] = 0;
+    W.remember = remember;
+    if (!strcmp(ssid, "Bench Lab")) W.join_ok = pass ? !strcmp(pass, "bench-test") : W.saved_lab;
+    else W.join_ok = !strcmp(ssid, "Workshop Guest");
+    W.join_done = sim_ms() + 1000;
+}
+void plat_wifi_leave(void) { W.state = PW_IDLE; W.join_done = 0; }
+void plat_wifi_forget(const char *ssid) { if (!strcmp(ssid, "Bench Lab")) W.saved_lab = false; if (!strcmp(ssid, W.ssid)) W.state = PW_IDLE; }
 void sim_ui_post(void (*fn)(void *), void *arg);
 void plat_ui_async(void (*fn)(void *), void *arg) { sim_ui_post(fn, arg); }   /* FIFO, from any thread */
 
@@ -252,11 +331,68 @@ static void sim_sense(lv_timer_t *t)
     tsdb_push(s_ch_a, sim_ms(), 0.6f * sinf(s * 2.1f) + 0.12f * sinf(s * 9.3f));
     tsdb_push(s_ch_c, sim_ms(), 44.f + 1.5f * sinf(s / 25));
 }
+static int s_ch_co2 = -1, s_ch_st = -1, s_ch_rh = -1, s_ch_aqi = -1, s_ch_tvoc = -1, s_ch_eco2 = -1;
+static int s_ch_tmax = -1, s_ch_tmin = -1, s_ch_tmid = -1;
+static void sim_air(lv_timer_t *t)
+{
+    (void)t;
+    float s = sim_ms() / 1000.f;
+    float co2 = 820 + 260 * sinf(s / 90) + 12 * sinf(s * 0.7f);
+    tsdb_push(s_ch_co2, sim_ms(), co2);
+    tsdb_push(s_ch_st, sim_ms(), 25.4f + 0.4f * sinf(s / 70));
+    tsdb_push(s_ch_rh, sim_ms(), 43 + 2 * cosf(s / 50));
+    float tvoc = 140 + 90 * sinf(s / 60);
+    tsdb_push(s_ch_aqi, sim_ms(), tvoc < 65 ? 1 : tvoc < 220 ? 2 : 3);
+    tsdb_push(s_ch_tvoc, sim_ms(), tvoc);
+    tsdb_push(s_ch_eco2, sim_ms(), 400 + tvoc * 2.2f);
+}
+/* thermal camera: a room at 23 degrees, a warm mug drifting across it and a hand at one side */
+static float s_th[768];
+static uint32_t s_th_seq;
+static void sim_thermal(lv_timer_t *t)
+{
+    (void)t;
+    float s = sim_ms() / 1000.f, mx = 0, mn = 1e9f;
+    float bx = 16 + 9 * sinf(s / 6), by = 13 + 3 * cosf(s / 4);
+    for (int y = 0; y < 24; y++)
+        for (int x = 0; x < 32; x++) {
+            float d1 = (x - bx) * (x - bx) + (y - by) * (y - by), d2 = (x - 4) * (x - 4) * 0.5f + (y - 20) * (y - 20) * 0.15f;
+            float v = 22.6f + 0.02f * y + 0.15f * sinf(x * 1.3f + y * 2.1f + s)
+                      + 38 * expf(-d1 / 7) + 10.5f * expf(-d2 / 6);
+            s_th[y * 32 + x] = v;
+            if (v > mx) mx = v;
+            if (v < mn) mn = v;
+        }
+    s_th_seq++;
+    tsdb_push(s_ch_tmax, sim_ms(), mx);
+    tsdb_push(s_ch_tmin, sim_ms(), mn);
+    tsdb_push(s_ch_tmid, sim_ms(), (s_th[11 * 32 + 15] + s_th[11 * 32 + 16] + s_th[12 * 32 + 15] + s_th[12 * 32 + 16]) / 4);
+}
+uint32_t plat_thermal_frame(float *px, float *ambient)
+{
+    if (!s_th_seq) return 0;
+    if (px) memcpy(px, s_th, sizeof s_th);
+    if (ambient) *ambient = 27.9f;
+    return s_th_seq;
+}
+int plat_air_validity(void) { return 0; }
 void sim_sensors_start(void)
 {
     s_ch_t = tsdb_channel("bmp390.temp", "Temperature", "\xc2\xb0""C", "BMP390 @ 0x77", 2);
     s_ch_p = tsdb_channel("bmp390.press", "Pressure", "hPa", "BMP390 @ 0x77", 2);
     s_ch_a = tsdb_channel("imu.ax", "Accel X", "g", "BMI270", 3);
     s_ch_c = tsdb_channel("tab5.chip", "Chip temp", "\xc2\xb0""C", "ESP32-P4", 1);
+    /* the air sensors and thermal camera, after the first four so older scripts' channels stay put */
+    s_ch_co2 = tsdb_channel("scd30.co2", "CO2", "ppm", "SCD30 @ 0x61", 0);
+    s_ch_st = tsdb_channel("scd30.temp", "Air temp", "\xc2\xb0""C", "SCD30 @ 0x61", 1);
+    s_ch_rh = tsdb_channel("scd30.rh", "Humidity", "%", "SCD30 @ 0x61", 1);
+    s_ch_aqi = tsdb_channel("ens161.aqi", "Air quality", "AQI", "ENS161 @ 0x53", 0);
+    s_ch_tvoc = tsdb_channel("ens161.tvoc", "TVOC", "ppb", "ENS161 @ 0x53", 0);
+    s_ch_eco2 = tsdb_channel("ens161.eco2", "eCO2", "ppm", "ENS161 @ 0x53", 0);
+    s_ch_tmax = tsdb_channel("mlx90640.max", "Hottest spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
+    s_ch_tmin = tsdb_channel("mlx90640.min", "Coldest spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
+    s_ch_tmid = tsdb_channel("mlx90640.mid", "Centre spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
     lv_timer_create(sim_sense, 100, NULL);
+    lv_timer_create(sim_air, 2000, NULL);
+    lv_timer_create(sim_thermal, 250, NULL);
 }

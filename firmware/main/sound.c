@@ -10,6 +10,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 #include "t5_audio/audio.h"
 #include "sound.h"
 
@@ -82,7 +84,7 @@ static void sound_task(void *arg)
     int n = RATE * MAX_MS / 1000;
     float *acc = heap_caps_malloc(n * sizeof(float), MALLOC_CAP_SPIRAM);
     s_buf = heap_caps_malloc(n * sizeof(int16_t), MALLOC_CAP_SPIRAM);
-    if (!acc || !s_buf) { ESP_LOGE(TAG, "no memory"); vTaskDelete(NULL); }
+    if (!acc || !s_buf) { ESP_LOGE(TAG, "no memory"); vTaskDeleteWithCaps(NULL); }
     char ev[16];
     for (;;) {
         if (xQueueReceive(s_q, ev, portMAX_DELAY) != pdTRUE) continue;
@@ -106,7 +108,8 @@ void sound_init(void)
 {
     if (t5_audio_init() != T5_OK) { ESP_LOGW(TAG, "audio unavailable"); return; }
     s_q = xQueueCreate(4, 16);
-    xTaskCreate(sound_task, "sound", 4096, NULL, 4, NULL);
+    /* PSRAM stack: it only mixes and writes to the codec */
+    xTaskCreatePinnedToCoreWithCaps(sound_task, "sound", 4096, NULL, 4, NULL, tskNO_AFFINITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
 void sound_play(const char *ev)

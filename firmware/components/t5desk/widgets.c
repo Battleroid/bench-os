@@ -497,7 +497,7 @@ lv_obj_t *ui_slider(lv_obj_t *parent, int w_pt, int min, int max, int value, int
     lv_obj_set_size(o, PT(w_pt), PT(ticks > 1 ? 22 : 16));
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(o, LV_OBJ_FLAG_PRESS_LOCK);
-    lv_obj_set_ext_click_area(o, PT(6));
+    lv_obj_set_ext_click_area(o, PT(10));          /* the thumb is small; the band around the track is not */
     lv_obj_add_event_cb(o, slider_draw, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_event_cb(o, slider_event, LV_EVENT_ALL, NULL);
     if (cb) lv_obj_add_event_cb(o, cb, LV_EVENT_VALUE_CHANGED, arg);
@@ -505,6 +505,7 @@ lv_obj_t *ui_slider(lv_obj_t *parent, int w_pt, int min, int max, int value, int
 }
 int ui_slider_get(lv_obj_t *o) { return ((slider_t *)lv_obj_get_user_data(o))->value; }
 void ui_slider_set(lv_obj_t *o, int v) { slider_t *s = lv_obj_get_user_data(o); s->value = LV_CLAMP(s->min, v, s->max); lv_obj_invalidate(o); }
+void ui_slider_set_range(lv_obj_t *o, int min, int max) { slider_t *s = lv_obj_get_user_data(o); s->min = min; s->max = LV_MAX(min + 1, max); s->value = LV_CLAMP(s->min, s->value, s->max); lv_obj_invalidate(o); }
 
 /* ---- group box ------------------------------------------------------------------------------ */
 static void group_draw(lv_event_t *e)
@@ -655,11 +656,55 @@ lv_obj_t *ui_tabs(lv_obj_t *parent, const char *const *names, int n, int sel, lv
         if (panes_out) panes_out[i] = p;
         if (i == sel) lv_obj_add_state(t, LV_STATE_CHECKED); else lv_obj_add_flag(p, LV_OBJ_FLAG_HIDDEN);
     }
+    /* Overlapping tabs, the chosen one drawn on top: fix each tab where the row's flex put it,
+     * then take the row out of flex, so raising a tab changes only what's drawn over what. */
+    lv_obj_update_layout(row);
+    int32_t xs[8];
+    for (int i = 0; i < ts->n; i++) xs[i] = lv_obj_get_x(ts->tabs[i]);
+    lv_obj_set_layout(row, LV_LAYOUT_NONE);
+    for (int i = 0; i < ts->n; i++) lv_obj_set_pos(ts->tabs[i], xs[i], 0);
     if (sel >= 0 && sel < ts->n) lv_obj_move_foreground(ts->tabs[sel]);
     return c;
 }
 
 /* ---- text field -------------------------------------------------------------------------------- */
+lv_obj_t *ui_key_catcher(lv_obj_t *parent, lv_event_cb_t cb, void *arg)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, 1, 1);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(o, cb, LV_EVENT_KEY, arg);
+    ui_key_catcher_focus(o);
+    return o;
+}
+void ui_key_catcher_focus(lv_obj_t *c)
+{
+    lv_group_t *g = lv_group_get_default();
+    if (!g || !c || !lv_obj_is_valid(c)) return;
+    if (lv_obj_get_group(c) != g) lv_group_add_obj(g, c);
+    lv_group_focus_obj(c);
+}
+volatile bool ui_secret_typing;
+static int s_secrets;
+static void secret_deleted(lv_event_t *e)
+{
+    lv_obj_t *ta = lv_event_get_target_obj(e);
+    lv_textarea_set_text(ta, "");                 /* don't leave it in freed memory */
+    if (--s_secrets <= 0) { s_secrets = 0; ui_secret_typing = false; }
+}
+lv_obj_t *ui_secret_field(lv_obj_t *parent, int w_pt)
+{
+    lv_obj_t *ta = ui_field(parent, "", w_pt);
+    lv_textarea_set_password_mode(ta, true);
+    lv_textarea_set_password_show_time(ta, 0);    /* never show the last character typed */
+    lv_textarea_set_password_bullet(ta, "*");      /* the fonts have no bullet glyph */
+    s_secrets++;
+    ui_secret_typing = true;
+    lv_obj_add_event_cb(ta, secret_deleted, LV_EVENT_DELETE, NULL);
+    return ta;
+}
 lv_obj_t *ui_field(lv_obj_t *parent, const char *text, int w_pt)
 {
     lv_obj_t *ta = lv_textarea_create(parent);
@@ -742,7 +787,7 @@ lv_obj_t *ui_little_arrows(lv_obj_t *parent, lv_event_cb_t cb, void *arg)
     lv_obj_set_user_data(o, s);
     lv_obj_set_size(o, PT(13), PT(23));
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(o, PT(5));
+    lv_obj_set_ext_click_area(o, PT(8));
     lv_obj_add_event_cb(o, arrows_draw, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_event_cb(o, arrows_event, LV_EVENT_ALL, NULL);
     if (cb) lv_obj_add_event_cb(o, cb, LV_EVENT_VALUE_CHANGED, arg);
@@ -780,6 +825,56 @@ void ui_progress_set(lv_obj_t *o, int pct)
     pct = LV_CLAMP(0, pct, 100);
     if ((int)(intptr_t)lv_obj_get_user_data(o) == pct) return;
     lv_obj_set_user_data(o, (void *)(intptr_t)pct);
+    lv_obj_invalidate(o);
+}
+
+/* ---- usage bar (About This Computer): a gradient fill for what's used, a paler one for what's
+ * set aside but not in use, in an inset well ------------------------------------------------ */
+static void grad(lv_layer_t *l, int x1, int y1, int x2, int y2, uint32_t top, uint32_t bot)
+{
+    if (x2 < x1 || y2 < y1) return;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_opa = LV_OPA_COVER;
+    d.bg_grad.dir = LV_GRAD_DIR_VER;
+    d.bg_grad.stops_count = 2;
+    d.bg_grad.stops[0].color = lv_color_hex(top); d.bg_grad.stops[0].opa = LV_OPA_COVER; d.bg_grad.stops[0].frac = 0;
+    d.bg_grad.stops[1].color = lv_color_hex(bot); d.bg_grad.stops[1].opa = LV_OPA_COVER; d.bg_grad.stops[1].frac = 255;
+    lv_area_t a = { x1, y1, x2, y2 };
+    lv_draw_rect(l, &d, &a);
+}
+static void usage_draw(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_target_obj(e);
+    lv_layer_t *l = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    uint32_t v = (uint32_t)(uintptr_t)lv_obj_get_user_data(o);
+    int used = v & 0xffff, resv = v >> 16, t = ui_hair();
+    fill(l, a.x1, a.y1, a.x2, a.y2, 0xf4f4f4);
+    int ix1 = a.x1 + t, ix2 = a.x2 - t, iy1 = a.y1 + t, iy2 = a.y2 - t, w = ix2 - ix1 + 1;
+    int xr = ix1 + w * LV_MAX(used, resv) / 1000 - 1, xu = ix1 + w * used / 1000 - 1;
+    grad(l, ix1, iy1, xr, iy2, 0xe8e8ff, 0xb4b4e8);                      /* set aside */
+    grad(l, ix1, iy1, xu, iy2, 0x9c9cff, 0x3434b4);                      /* in use */
+    if (used > 0) fill(l, ix1, iy1, xu, iy1 + t - 1, 0xd0d0ff);           /* a highlight along the top */
+    fill(l, ix1, iy1, ix2, iy1 + t - 1, C_SH);                           /* the well's inner shadow */
+    fill(l, ix1, iy1, ix1 + t - 1, iy2, C_SH);
+    frame(l, a.x1, a.y1, a.x2, a.y2, t, C_INK2, 0);
+}
+lv_obj_t *ui_usage(lv_obj_t *parent, int w_pt)
+{
+    lv_obj_t *o = bare(parent);
+    lv_obj_set_size(o, PT(w_pt), PT(11));
+    lv_obj_add_event_cb(o, usage_draw, LV_EVENT_DRAW_MAIN, NULL);
+    return o;
+}
+void ui_usage_set(lv_obj_t *o, int used_permille, int reserved_permille)
+{
+    used_permille = LV_CLAMP(0, used_permille, 1000);
+    reserved_permille = LV_CLAMP(0, reserved_permille, 1000);
+    uintptr_t v = (uintptr_t)used_permille | ((uintptr_t)reserved_permille << 16);
+    if ((uintptr_t)lv_obj_get_user_data(o) == v) return;
+    lv_obj_set_user_data(o, (void *)v);
     lv_obj_invalidate(o);
 }
 
@@ -911,6 +1006,7 @@ lv_obj_t *ui_scrollview(lv_obj_t *parent, bool horizontal_too)
     s->bar = bare(frame_o);
     lv_obj_set_size(s->bar, PT(SB_PT), LV_PCT(100));
     lv_obj_add_flag(s->bar, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(s->bar, PT(6));            /* arrows and thumb easier to hit; the content still drags */
     lv_obj_add_flag(s->bar, LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_set_user_data(s->bar, s);
     lv_obj_add_event_cb(s->bar, sv_bar_draw, LV_EVENT_DRAW_MAIN, NULL);

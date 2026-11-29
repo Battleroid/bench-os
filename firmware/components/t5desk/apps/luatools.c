@@ -293,8 +293,8 @@ static void editor_open(const char *arg)
 static const app_t EDITOR = { "editor", "Script Editor", "editor", editor_open, true };
 
 /* ---- Lua apps in the system menu ----------------------------------------------------------- */
-static lpkg_t s_pkgs[16];
-static wm_item_t s_pkg_items[17];
+static PSRAM_BSS lpkg_t s_pkgs[16];
+static PSRAM_BSS wm_item_t s_pkg_items[17];
 static wm_menu_t s_pkg_menu = { "Lua Apps", s_pkg_items, 0 };
 static void launch(void *arg) { lrt_launch(arg); }
 const wm_menu_t *lua_apps_menu(void)

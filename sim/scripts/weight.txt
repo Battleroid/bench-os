@@ -1,0 +1,8 @@
+# Line weight check: a dialog, a control panel and the launcher's icons
+wait 1500
+open launcher
+wait 500
+shot w01-launcher
+open panels
+wait 600
+shot w02-panels

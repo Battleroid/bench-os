@@ -1,4 +1,8 @@
+wait 1500
+launch /data/apps/hello
+wait 400
 open about
+wait 1200
 shot m2-about
 tap 30 20
 shot m2-sysmenu

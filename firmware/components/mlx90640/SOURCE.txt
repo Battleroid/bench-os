@@ -1,0 +1,8 @@
+Melexis MLX90640 driver
+Source: https://github.com/melexis/mlx90640-library, commit f6be7ca1d4a55146b705f3d347f84b773b29cc86 (2023-02-07)
+License: Apache-2.0 (LICENSE). Files are unmodified.
+sha256:
+  2c896fdd60e59f10d40c51f0b01256c400a46165b58a563af2b025068a4b075f  src/MLX90640_API.c
+  6cf506c4b199d547f0d41cfa280456c34c91e2c0b7927900cd901f07e14467d6  include/MLX90640_API.h
+  9def89b1b656850a11fc24f8e1b93b33e0237ec969e44870b30d41bad19d79d3  include/MLX90640_I2C_Driver.h
+  c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4  LICENSE

@@ -10,6 +10,7 @@
 #include "t5_display/t5_display.h"
 #include "t5_storage/t5_storage.h"
 #include "t5_usb/usb.h"
+#include "t5_camera/camera.h"
 #include "esp_vfs_fat.h"
 #include "t5_time/t5_time.h"
 #include "esp_system.h"
@@ -133,6 +134,142 @@ bool plat_volume_space(const char *path, uint64_t *total, uint64_t *free_bytes)
 }
 
 void plat_restart(void) { esp_restart(); }
+
+#include "t5_battery/battery.h"
+#include "t5_power/power.h"
+void plat_battery(plat_battery_t *b)
+{
+    t5_battery_status_t s;
+    t5_battery_status(&s);
+    memset(b, 0, sizeof *b);
+    b->ready = s.ready;
+    b->percent = s.percent;
+    b->usb = s.usb;
+    b->charging = s.charge == T5_CHG_CHARGING;
+    b->full = s.charge == T5_CHG_FULL;
+    b->minutes_left = s.minutes_left;
+    b->mv = s.mv;
+    b->ma = s.ma10 / 10;
+}
+void plat_display_sleep(bool asleep)
+{
+    t5_display_blank(asleep);
+    if (!asleep) t5_display_set_brightness(plat_setting_get("bright", 80));
+}
+bool plat_jpeg_decode(const uint8_t *jpg, size_t len, uint16_t **rgb, int *w, int *h)
+{
+    uint16_t aw, ah, rw, rh;                          /* the decoder writes whole 16-pixel blocks */
+    if (t5_jpeg_size(jpg, len, &aw, &ah) != T5_OK || t5_jpeg_dims(jpg, len, &rw, &rh) != T5_OK) return false;
+    if ((uint32_t)aw * ah > 3000u * 2000u) return false;
+    size_t bytes = (size_t)aw * ah * 2;
+    uint16_t *full = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+    if (!full) return false;
+    uint16_t ow, oh;
+    if (t5_jpeg_decode(jpg, len, full, bytes, &ow, &oh) != T5_OK) { heap_caps_free(full); return false; }
+    if (aw != rw) for (int y = 0; y < rh; y++) memmove(full + (size_t)y * rw, full + (size_t)y * aw, (size_t)rw * 2);   /* drop the padding */
+    *rgb = full; *w = rw; *h = rh;
+    return true;
+}
+bool plat_power_off(void) { return t5_power_soft_off(T5_OFF_USER, false) == T5_OK; }
+
+#include "esp_chip_info.h"
+#include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "t5_wifi/wifi.h"
+void plat_wifi_status(plat_wifi_status_t *s)
+{
+    t5_wifi_status_t w;
+    t5_wifi_status(&w);
+    memset(s, 0, sizeof *s);
+    s->state = (int)w.state;                     /* PW_* follow t5_wifi_state_t */
+    s->enabled = w.enabled;
+    s->time_synced = w.time_synced;
+    snprintf(s->ssid, sizeof s->ssid, "%s", w.ssid);
+    if (w.state == T5_WIFI_CONNECTED) snprintf(s->ip, sizeof s->ip, "%u.%u.%u.%u", w.ip[0], w.ip[1], w.ip[2], w.ip[3]);
+    snprintf(s->error, sizeof s->error, "%s", w.last_error);
+    snprintf(s->c6, sizeof s->c6, "%s", w.c6_version);
+    s->rssi = w.rssi;
+}
+void plat_wifi_enable(bool on) { t5_wifi_enable(on); }
+void plat_wifi_scan(void) { t5_wifi_scan(); }
+bool plat_wifi_scanning(void) { return t5_wifi_scanning(); }
+int plat_wifi_results(plat_wifi_ap_t *out, int max)
+{
+    t5_wifi_ap_t ap[T5_WIFI_MAX_SCAN];
+    int n = t5_wifi_scan_results(ap, max < T5_WIFI_MAX_SCAN ? max : T5_WIFI_MAX_SCAN);
+    for (int i = 0; i < n; i++) {
+        memcpy(out[i].ssid, ap[i].ssid, sizeof out[i].ssid - 1);
+        out[i].ssid[sizeof out[i].ssid - 1] = 0;
+        out[i].rssi = ap[i].rssi;
+        out[i].secured = ap[i].secured;
+        out[i].saved = ap[i].saved;
+    }
+    return n;
+}
+void plat_wifi_join(const char *ssid, const char *pass, bool remember) { t5_wifi_connect(ssid, pass, remember); }
+void plat_wifi_leave(void) { t5_wifi_disconnect(); }
+void plat_wifi_forget(const char *ssid) { t5_wifi_forget(ssid); }
+
+static t5_usb_serial_t *s_usbser;
+bool plat_usbser_present(void) { return t5_usb_serial_present(); }
+bool plat_usbser_open(int baud)
+{
+    if (s_usbser) return true;
+    return t5_usb_serial_open((uint32_t)baud, &s_usbser) == T5_OK;
+}
+void plat_usbser_close(void) { if (s_usbser) { t5_usb_serial_close(s_usbser); s_usbser = NULL; } }
+int plat_usbser_read(void *buf, size_t n, int timeout_ms)
+{
+    if (!s_usbser) return -1;
+    int r = t5_usb_serial_read(s_usbser, buf, n, (uint32_t)timeout_ms);
+    return r < 0 ? -1 : r;
+}
+int plat_usbser_write(const void *buf, size_t n)
+{
+    if (!s_usbser) return -1;
+    int r = t5_usb_serial_write(s_usbser, buf, n, 500);
+    return r < 0 ? -1 : r;
+}
+uint32_t plat_unix_time(void) { return t5_time_valid() ? (uint32_t)time(NULL) : 0; }
+
+void plat_usage(plat_usage_t *u)
+{
+    memset(u, 0, sizeof *u);
+    u->int_total = heap_caps_get_total_size(MALLOC_CAP_INTERNAL);
+    u->int_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    u->int_largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    u->ps_total = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
+    u->ps_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    u->ps_largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    u->uptime_s = (uint32_t)(esp_timer_get_time() / 1000000);
+    /* busy = 1 - (idle task's run time / wall time) since the last call, per core. The run-time
+     * counter is 32-bit microseconds (wraps every ~71 minutes): subtract in that type. */
+    static configRUN_TIME_COUNTER_TYPE last_idle[2];
+    static uint32_t last_t;
+    static int last_cpu[2];
+    static bool primed;
+    uint32_t now = (uint32_t)esp_timer_get_time();
+    uint32_t dt = now - last_t;
+    u->ncpu = 2;
+    if (!primed || dt > 100000) {
+        for (int c = 0; c < 2; c++) {
+            configRUN_TIME_COUNTER_TYPE idle = ulTaskGetIdleRunTimeCounterForCore(c);
+            if (primed) last_cpu[c] = LV_CLAMP(0, 100 - (int)((uint64_t)(configRUN_TIME_COUNTER_TYPE)(idle - last_idle[c]) * 100 / dt), 100);
+            last_idle[c] = idle;
+        }
+        last_t = now;
+        primed = true;
+    }
+    for (int c = 0; c < 2; c++) u->cpu[c] = last_cpu[c];
+    static char chip[48];
+    if (!chip[0]) {
+        esp_chip_info_t ci;
+        esp_chip_info(&ci);
+        snprintf(chip, sizeof chip, "ESP32-P4 rev %d.%d, %d MHz", ci.revision / 100, ci.revision % 100, CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ);
+    }
+    u->chip = chip;
+}
 
 void plat_ui_async(void (*fn)(void *), void *arg) { t5_ui_async(fn, arg); }
 

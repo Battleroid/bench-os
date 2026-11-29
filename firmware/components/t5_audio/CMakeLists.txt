@@ -7,5 +7,5 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "."
     REQUIRES t5_core
-    PRIV_REQUIRES t5_i2c t5_bsp t5_pins t5_compat t5_storage esp_driver_i2s esp_timer heap espressif__esp_codec_dev
+    PRIV_REQUIRES t5_i2c t5_bsp t5_pins t5_compat t5_storage minimp3 esp_driver_i2s esp_timer heap espressif__esp_codec_dev
 )

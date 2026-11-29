@@ -1,0 +1,4 @@
+dependencies:
+  # Wi-Fi through the ESP32-C6 over SDIO. On IDF 6.1 esp_hosted provides esp_wifi_* itself.
+  # Pinned to what tab5os runs against the Tab5's factory C6 firmware (hosted_compat.c).
+  espressif/esp_hosted: "3.1.0"

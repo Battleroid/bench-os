@@ -1,0 +1,5 @@
+# The startup screen (run with T5SIM_STARTUP=1)
+wait 900
+shot b01-startup
+wait 1600
+shot b02-after

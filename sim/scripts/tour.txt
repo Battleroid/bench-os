@@ -1,0 +1,10 @@
+# A look around for the polish pass: the desktop, Files, a menu, an alert
+wait 1500
+shot t01-desktop
+open files /sd
+wait 800
+shot t02-files
+tap 30 20
+tap 120 120
+wait 300
+shot t03-panels-menu

@@ -1,4 +1,4 @@
-idf_component_register(SRCS "theme.c" "wm.c" "menu.c" "widgets.c" "icons.c" "app.c" "apps/basic.c" "apps/dashboards.c" "apps/files.c" "apps/recorder.c" "apps/camera.c" "apps/luatools.c" "lua/lrt.c" "lua/lui.c" "lua/lsys.c" "lua/samples.c" "tsdb.c" "pchart.c" "rec.c"
+idf_component_register(SRCS "theme.c" "wm.c" "menu.c" "widgets.c" "icons.c" "app.c" "apps/basic.c" "apps/dashboards.c" "apps/files.c" "apps/recorder.c" "apps/camera.c" "apps/mesh.c" "apps/media.c" "apps/suite.c" "apps/calc.c" "apps/sticky.c" "apps/clock.c" "apps/calendar.c" "apps/puzzle.c" "apps/keyview.c" "apps/picture.c" "apps/find.c" "apps/graph.c" "apps/thermal.c" "apps/air.c" "apps/luatools.c" "lua/lrt.c" "lua/lui.c" "lua/lsys.c" "lua/samples.c" "tsdb.c" "pchart.c" "rec.c" "mesh/pb.c" "mesh/mesh.c"
     INCLUDE_DIRS "include"
     REQUIRES lvgl__lvgl t5fonts lua)
 

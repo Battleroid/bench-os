@@ -104,6 +104,10 @@ static void box_draw(lv_event_t *e)
         lv_area_t h1 = { in.x1, in.y1, in.x2, in.y1 + t - 1 }, h2 = { in.x1, in.y1, in.x1 + t - 1, in.y2 };
         lv_draw_rect(layer, &d, &h1);
         lv_draw_rect(layer, &d, &h2);
+        d.bg_color = lv_color_hex(C_SH);              /* and the dark edge: a raised Platinum box */
+        lv_area_t s1 = { in.x1 + t, in.y2 - t + 1, in.x2, in.y2 }, s2 = { in.x2 - t + 1, in.y1 + t, in.x2, in.y2 };
+        lv_draw_rect(layer, &d, &s1);
+        lv_draw_rect(layer, &d, &s2);
     }
     d.bg_color = lv_color_hex(C_INK);
     if (kind == BOX_ZOOM) {
@@ -130,7 +134,7 @@ static lv_obj_t *box_make(lv_obj_t *tb, int kind, lv_event_cb_t cb, wm_win_t *w)
     lv_obj_set_size(b, PT(BOX_PT), PT(BOX_PT));
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_ext_click_area(b, PT(7));          /* about a 29 pt hit square */
+    lv_obj_set_ext_click_area(b, PT(10));         /* about a 35 pt hit square: finger-sized, drawn OS 9 size */
     lv_obj_add_event_cb(b, box_draw, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)kind);
     lv_obj_add_event_cb(b, box_press, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, w);
@@ -228,6 +232,13 @@ static void win_layout(wm_win_t *w)
     if (w->cfg.on_resize && !w->collapsed) w->cfg.on_resize(w, PX2PT(cw), PX2PT(ch));
 }
 
+void wm_set_tb_color(wm_win_t *w, uint32_t rgb)
+{
+    if (!w || !w->cfg.tb_color) return;
+    w->cfg.tb_color = rgb;
+    lv_obj_set_style_bg_color(w->tb, lv_color_hex(rgb), 0);
+    lv_obj_set_style_bg_color(w->obj, lv_color_hex(rgb), 0);
+}
 static void win_set_active_look(wm_win_t *w, bool active)
 {
     lv_obj_set_style_text_color(w->title, lv_color_hex(active ? C_INK : C_DIM), 0);
@@ -252,6 +263,7 @@ void wm_focus(wm_win_t *w)
     lv_obj_move_foreground(w->obj);
     for (wm_win_t *o = s_wins; o; o = o->next) win_set_active_look(o, o == w);
     if (was != w) wm__menubar_refresh();
+    if (was != w && w->cfg.on_focus) w->cfg.on_focus(w);
 }
 
 static void focus_top(void)
@@ -507,6 +519,13 @@ wm_win_t *wm_window(const wm_win_cfg_t *cfg)
     w->bclose = box_make(w->tb, BOX_CLOSE, on_close_box, w);
     w->bzoom = box_make(w->tb, BOX_ZOOM, on_zoom_box, w);
     w->bcoll = box_make(w->tb, BOX_COLLAPSE, on_coll_box, w);
+    if (cfg->tb_color) {                       /* a note: its own colour, plain, close and collapse only */
+        lv_obj_set_style_bg_color(w->tb, lv_color_hex(cfg->tb_color), 0);
+        lv_obj_set_style_bg_color(w->obj, lv_color_hex(cfg->tb_color), 0);
+        lv_obj_add_flag(w->stripe_l, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(w->stripe_r, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(w->bzoom, LV_OBJ_FLAG_HIDDEN);
+    }
     if (cfg->info) {
         w->info = plain_px(w->obj, 0, 0, 10, 10, C_FACE);
         ui_bevel(w->info, false);
@@ -519,7 +538,7 @@ wm_win_t *wm_window(const wm_win_cfg_t *cfg)
         w->grow = plain_px(w->obj, 0, 0, PT(GROW_PT), PT(GROW_PT), C_FACE);
         lv_obj_set_style_bg_opa(w->grow, LV_OPA_TRANSP, 0);
         lv_obj_add_flag(w->grow, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_ext_click_area(w->grow, PT(10));
+        lv_obj_set_ext_click_area(w->grow, PT(16));    /* a corner zone a fingertip can find */
         lv_obj_add_event_cb(w->grow, grow_draw, LV_EVENT_DRAW_MAIN, NULL);
         lv_obj_add_event_cb(w->grow, on_grow, LV_EVENT_ALL, w);
     }

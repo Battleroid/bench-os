@@ -1,11 +1,16 @@
 // App registry and desktop start-up.
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
+#include <stdlib.h>
 #include "t5desk/app.h"
 #include "t5desk/lrt.h"
+#include "t5desk/mesh.h"
+#include "t5desk/rec.h"
 #include "t5desk/plat.h"
 #include "t5desk/theme.h"
 #include "t5desk/wm.h"
+#include "t5desk/widgets.h"
 
 #define MAX_APPS 32
 static const app_t *s_apps[MAX_APPS];
@@ -30,30 +35,165 @@ const app_t *app_at(int i) { return i >= 0 && i < s_n ? s_apps[i] : NULL; }
 static void sys_open(void *arg) { app_open((const char *)arg, NULL); }
 
 static void restart_answer(int b, void *arg) { (void)arg; if (b == 1) plat_restart(); }
-static void restart_ask(void *arg)
+void desk_ask_restart(void)
 {
-    (void)arg;
     static const char *const btns[] = { "Cancel", "Restart" };
     wm_alert_kind(WM_CAUTION, "Restart the Tab5?", "Open windows close and unsaved notes are lost.", btns, 2, 1, restart_answer, NULL);
 }
 
-/* System menu: About, Control Panels, the apps, Restart. */
+/* ---- power: the display sleeps after a while untouched (setting "sleep_min", 0 = never), any tap
+ * or key wakes it (and that first tap does nothing else); Shut Down cuts the power ---------------- */
+static const char *const OK1[] = { "OK" };
+static lv_obj_t *s_sleep_blocker;
+bool desk_asleep(void) { return s_sleep_blocker != NULL; }
+void desk_wake(void)
+{
+    if (!s_sleep_blocker) return;
+    lv_obj_delete(s_sleep_blocker);
+    s_sleep_blocker = NULL;
+    plat_display_sleep(false);
+    lv_display_trigger_activity(NULL);
+}
+static void wake_tap(lv_event_t *e) { (void)e; desk_wake(); }
+void desk_sleep(void)
+{
+    if (s_sleep_blocker) return;
+    wm_menu_close();
+    s_sleep_blocker = lv_obj_create(lv_layer_sys());          /* over everything: swallows the waking tap */
+    lv_obj_remove_style_all(s_sleep_blocker);
+    lv_obj_set_size(s_sleep_blocker, LV_PCT(100), LV_PCT(100));
+    lv_obj_add_flag(s_sleep_blocker, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_sleep_blocker, wake_tap, LV_EVENT_PRESSED, NULL);
+    plat_display_sleep(true);
+}
+static bool busy_now(void)                                     /* things that need the screen on */
+{
+    uint32_t p;
+    return plat_srec_status(NULL, NULL, NULL) || plat_camera_recording() || plat_media_state(&p) == PM_PLAYING;
+}
+static void power_tick(lv_timer_t *t)
+{
+    (void)t;
+    int mins = plat_setting_get("sleep_min", 5);
+    if (!s_sleep_blocker && mins > 0 && lv_display_get_inactive_time(NULL) > (uint32_t)mins * 60000 && !busy_now()) desk_sleep();
+    /* low battery: say so once each time it drops to 10% on battery */
+    static bool warned;
+    plat_battery_t b;
+    plat_battery(&b);
+    if (b.ready && b.percent >= 0) {
+        if (!b.usb && b.percent <= 10 && !warned) {
+            warned = true;
+            desk_wake();
+            char m[120];
+            snprintf(m, sizeof m, "%d%% left. Plug the Tab5 into USB soon: at 5%% it turns itself off to protect the battery.", b.percent);
+            wm_alert_kind(WM_CAUTION, "The battery is low.", m, OK1, 1, 0, NULL, NULL);
+        } else if (b.usb || b.percent > 15) warned = false;
+    }
+}
+static void off_answer(int b, void *arg)
+{
+    (void)arg;
+    if (b != 1) return;
+    plat_sound("close");
+    /* finish what's being written first, so nothing is left half a file */
+    if (rec_active()) rec_stop();
+    plat_srec_stop();
+    plat_media_close();
+    if (plat_camera_recording()) { plat_camera_record(NULL, false, NULL, NULL); plat_sleep_ms(400); }
+    if (!plat_power_off())
+        wm_alert_kind(WM_NOTE, "The Tab5 is still on.", "It's plugged into USB, which keeps it running. Unplug it and choose Shut Down again, or choose Sleep.", OK1, 1, 0, NULL, NULL);
+}
+void desk_ask_off(void)
+{
+    static const char *const btns[] = { "Cancel", "Shut Down" };
+    wm_alert_kind(WM_CAUTION, "Shut down the Tab5?", "Open windows close and unsaved notes are lost. Press the power button to turn it back on.", btns, 2, 1, off_answer, NULL);
+}
+
+/* System menu, as Mac OS 9's: About; the desk accessories (small apps) by name; then the
+ * Applications, Control Panels and Lua Apps submenus. Sleep, Restart and Shut Down are in the
+ * desktop's Special menu. */
+static int by_name(const void *a, const void *b) { return strcasecmp((*(const app_t *const *)a)->name, (*(const app_t *const *)b)->name); }
+static int apps_sorted(unsigned char place, const app_t **out, int max)
+{
+    int n = 0;
+    for (int i = 0; i < s_n && n < max; i++) if (s_apps[i]->place == place) out[n++] = s_apps[i];
+    qsort(out, n, sizeof out[0], by_name);
+    return n;
+}
+static wm_item_t s_app_items[24];
+static wm_menu_t s_apps_menu;
 static void build_system_menu(void)
 {
-    wm_item_t it[24];
+    const app_t *list[24];
+    int na = apps_sorted(APP_APPLICATION, list, 24);
+    for (int i = 0; i < na; i++) s_app_items[i] = (wm_item_t){ .label = list[i]->name, .fn = sys_open, .arg = (void *)list[i]->id, .icon = list[i]->icon };
+    s_apps_menu = (wm_menu_t){ "Applications", s_app_items, na };
+    wm_item_t it[32];
     int n = 0;
     memset(it, 0, sizeof it);
-    it[n++] = (wm_item_t){ .label = "About Bench OS", .fn = sys_open, .arg = (void *)"about", .icon = "bench" };
+    it[n++] = (wm_item_t){ .label = "About This Computer", .fn = sys_open, .arg = (void *)"about", .icon = "bench" };
     it[n++] = (wm_item_t){ 0 };
+    int nd = apps_sorted(APP_ACCESSORY, list, 20);
+    for (int i = 0; i < nd; i++) it[n++] = (wm_item_t){ .label = list[i]->name, .fn = sys_open, .arg = (void *)list[i]->id, .icon = list[i]->icon };
+    if (nd) it[n++] = (wm_item_t){ 0 };
+    it[n++] = (wm_item_t){ .label = "Applications", .icon = "apps", .sub = &s_apps_menu };
     it[n++] = (wm_item_t){ .label = "Control Panels", .icon = "panels", .sub = &PANELS_MENU };
     it[n++] = (wm_item_t){ .label = "Lua Apps", .icon = "lua", .sub = lua_apps_menu() };
-    for (int i = 0; i < s_n && n < 21; i++)
-        if (s_apps[i]->in_system_menu)
-            it[n++] = (wm_item_t){ .label = s_apps[i]->name, .fn = sys_open, .arg = (void *)s_apps[i]->id, .icon = s_apps[i]->icon };
-    it[n++] = (wm_item_t){ 0 };
-    it[n++] = (wm_item_t){ .label = "Restart...", .fn = restart_ask, .icon = "bench" };
     wm_set_system_menu(it, n);
 }
+
+/* The Applications window: a launcher of big buttons, one per application (Mac OS 9's Launcher). */
+static wm_win_t *s_launcher;
+static void launcher_closed(wm_win_t *w) { (void)w; s_launcher = NULL; }
+static void launch_tile(lv_event_t *e) { app_open((const char *)lv_event_get_user_data(e), NULL); }
+static void launcher_open(const char *arg)
+{
+    (void)arg;
+    if (s_launcher) { wm_focus(s_launcher); return; }
+    wm_win_cfg_t c = { .title = "Applications", .x = -1, .w = 520, .h = 300, .resizable = true, .app_name = "Desktop", .on_close = launcher_closed };
+    s_launcher = wm_window(&c);
+    const app_t *list[24];
+    int na = apps_sorted(APP_APPLICATION, list, 24);
+    lv_obj_t *col = lv_obj_create(wm_content(s_launcher));
+    lv_obj_remove_style_all(col);
+    lv_obj_set_size(col, LV_PCT(100), LV_PCT(100));
+    ui_flex(col, LV_FLEX_FLOW_COLUMN, 0, 0);
+    char b[48];
+    snprintf(b, sizeof b, "%d applications", na);
+    lv_obj_t *hd = ui_label(col, b, T5F_META, C_INK);
+    lv_obj_set_width(hd, LV_PCT(100));
+    lv_obj_set_style_text_align(hd, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_pad_ver(hd, PT(3), 0);
+    lv_obj_set_style_border_side(hd, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_color(hd, lv_color_hex(C_SH), 0);
+    lv_obj_set_style_border_width(hd, ui_hair(), 0);
+    lv_obj_t *sv = ui_scrollview(col, false);
+    lv_obj_set_flex_grow(lv_obj_get_parent(sv), 1);
+    lv_obj_set_style_bg_color(lv_obj_get_parent(sv), lv_color_hex(C_HI), 0);
+    lv_obj_set_style_bg_opa(lv_obj_get_parent(sv), LV_OPA_COVER, 0);
+    ui_flex(sv, LV_FLEX_FLOW_ROW_WRAP, 6, 8);
+    for (int i = 0; i < na; i++) {
+        lv_obj_t *t = lv_obj_create(sv);
+        lv_obj_remove_style_all(t);
+        lv_obj_set_size(t, PT(92), PT(72));
+        ui_flex(t, LV_FLEX_FLOW_COLUMN, 3, 4);
+        lv_obj_set_flex_align(t, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_bg_color(t, lv_color_hex(0xccccff), LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_set_style_radius(t, PT(4), 0);
+        lv_obj_add_event_cb(t, launch_tile, LV_EVENT_CLICKED, (void *)list[i]->id);
+        ui_sounds(t);
+        lv_obj_t *ic = wm_icon(t, list[i]->icon, 32);
+        lv_obj_remove_flag(ic, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t *l = ui_label(t, list[i]->name, T5F_META, C_INK);
+        lv_obj_set_width(l, LV_PCT(100));
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    }
+}
+static const app_t LAUNCHER = { "launcher", "Applications", "apps", launcher_open, APP_HIDDEN };
+static void apps_icon_open(void *arg) { (void)arg; launcher_open(NULL); }
 
 /* Desktop icons: volumes and Trash, each with a contextual menu on long-press. */
 static void vol_open(void *arg) { app_open("files", arg); }
@@ -97,15 +237,20 @@ static void dash_open(void *arg) { (void)arg; app_open("dashboards", NULL); }
 
 static void open_start(lv_timer_t *t) { (void)t; app_open("dashboards", NULL); }
 
+static void startup_show(void);
 void desk_start(void)
 {
     app_about_register();
+    app_register(&LAUNCHER);
     app_panels_register();
     app_notes_register();
     app_dashboards_register();
     app_files_register();
     app_recorder_register();
     app_camera_register();
+    app_mesh_register();
+    app_media_register();
+    app_suite_register();
     app_luatools_register();
     static bool icons_done;
     if (!icons_done) {
@@ -113,10 +258,13 @@ void desk_start(void)
         const plat_volume_t *v;
         int nv = plat_volumes_all(&v);
         for (int i = 0; i < nv; i++) wm_desktop_icon_ex(v[i].label, v[i].icon, vol_open, (void *)v[i].path, vol_context);
+        wm_desktop_icon("Applications", "apps", apps_icon_open, NULL);
         wm_desktop_icon("Dashboards", "dashboards", dash_open, NULL);
         wm_desktop_icon_ex("Trash", "trash", vol_open, (void *)"trash:", trash_context);
         lv_timer_create(vol_poll, 2000, NULL);
         vol_poll(NULL);
+        mesh_start();                 /* waits for a Meshtastic node on the USB-A port */
+        lv_timer_create(power_tick, 1000, NULL);
     }
     lrt_install_samples();
     build_system_menu();
@@ -125,6 +273,82 @@ void desk_start(void)
     /* the bench dashboard opens once the sensor service has had a moment to find sensors */
     lv_timer_t *t = lv_timer_create(open_start, 1500, NULL);
     lv_timer_set_repeat_count(t, 1);
+    if (plat_setting_get("startup", 1)) startup_show();
+}
+
+/* ---- the startup screen: a welcome box with a progress bar over a plain desktop, and a row of
+ * icons along the bottom for what was found, one at a time. A tap skips it. ------------------------ */
+static struct { lv_obj_t *scr, *bar, *row; lv_timer_t *t; int step, n; const char *icons[12]; } SU;
+static void startup_done(void)
+{
+    if (SU.t) lv_timer_delete(SU.t);
+    if (SU.scr) lv_obj_delete(SU.scr);
+    memset(&SU, 0, sizeof SU);
+}
+static void startup_tap(lv_event_t *e) { (void)e; startup_done(); }
+static void startup_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (SU.step < SU.n) {
+        lv_obj_t *ic = wm_icon(SU.row, SU.icons[SU.step], 32);
+        lv_obj_remove_flag(ic, LV_OBJ_FLAG_CLICKABLE);
+    }
+    SU.step++;
+    ui_progress_set(SU.bar, SU.step * 100 / (SU.n + 2));
+    if (SU.step >= SU.n + 2) startup_done();
+}
+static void startup_show(void)
+{
+    plat_battery_t b;
+    plat_battery(&b);
+    int n = 0;
+    SU.icons[n++] = "chip";
+    SU.icons[n++] = "internal";
+    if (plat_volume_present("/sd")) SU.icons[n++] = "sd";
+    if (plat_volume_present("/usb")) SU.icons[n++] = "usb";
+    SU.icons[n++] = "speaker";
+    SU.icons[n++] = "bright";
+    SU.icons[n++] = "camera";
+    if (plat_usbser_present()) SU.icons[n++] = "mesh";
+    if (b.ready) SU.icons[n++] = "lock";
+    SU.icons[n++] = "lua";
+    SU.icons[n++] = "panels";
+    SU.n = n;
+    SU.scr = lv_obj_create(lv_layer_sys());
+    lv_obj_remove_style_all(SU.scr);
+    lv_obj_set_size(SU.scr, LV_PCT(100), LV_PCT(100));
+    static const uint32_t WALL[] = { 0x34428e, 0x5d64b8, 0x55575e, 0x3d6f73 };     /* wm_set_wallpaper's colours */
+    lv_obj_set_style_bg_color(SU.scr, lv_color_hex(WALL[LV_CLAMP(0, plat_setting_get("wall", 0), 3)]), 0);
+    lv_obj_set_style_bg_opa(SU.scr, LV_OPA_COVER, 0);
+    lv_obj_add_flag(SU.scr, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(SU.scr, startup_tap, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *box = lv_obj_create(SU.scr);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, PT(300), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(box, lv_color_hex(0xe4e4e4), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(box, lv_color_hex(C_INK), 0);
+    lv_obj_set_style_border_width(box, ui_line(), 0);
+    lv_obj_set_style_shadow_width(box, PT(8), 0);
+    lv_obj_set_style_shadow_offset_y(box, PT(3), 0);
+    lv_obj_set_style_shadow_opa(box, LV_OPA_40, 0);
+    ui_bevel(box, false);
+    ui_flex(box, LV_FLEX_FLOW_COLUMN, 8, 16);
+    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_center(box);
+    wm_icon(box, "bench", 64);
+    ui_label(box, "Welcome to Bench OS", T5F_HERO, C_INK);
+    ui_label(box, "version " BENCH_VERSION, T5F_META, C_INK2);
+    SU.bar = ui_progress(box, 220);
+    SU.row = lv_obj_create(SU.scr);
+    lv_obj_remove_style_all(SU.row);
+    lv_obj_set_size(SU.row, LV_PCT(100), PT(44));
+    lv_obj_align(SU.row, LV_ALIGN_BOTTOM_LEFT, PT(8), 0);
+    ui_flex(SU.row, LV_FLEX_FLOW_ROW, 6, 0);
+    lv_obj_set_flex_align(SU.row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(SU.row, LV_OBJ_FLAG_CLICKABLE);
+    SU.t = lv_timer_create(startup_tick, 170, NULL);
 }
 
 static void restart_async(void *p)

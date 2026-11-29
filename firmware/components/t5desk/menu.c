@@ -431,12 +431,23 @@ static const wm_item_t DEF_FILE[] = { { "Close Window", "Ctrl W", act_close, NUL
 static const wm_item_t DEF_EDIT[] = { { "Undo", "Ctrl U", NULL, NULL, true }, { NULL }, { "Cut", "Ctrl X", NULL, NULL, true },
                                       { "Copy", "Ctrl C", NULL, NULL, true }, { "Paste", "Ctrl V", NULL, NULL, true } };
 static const wm_item_t DEF_VIEW[] = { { "Lock Touch", "Ctrl L", act_lock, NULL, false } };
-static const wm_menu_t DEF_MENUS[] = { { "File", DEF_FILE, 2 }, { "Edit", DEF_EDIT, 5 }, { "View", DEF_VIEW, 1 } };
+static void sp_empty(void *a) { (void)a; app_open("files", "trash:empty"); }
+static void sp_sleep(void *a) { (void)a; desk_sleep(); }
+static void sp_restart(void *a) { (void)a; desk_ask_restart(); }
+static void sp_off(void *a) { (void)a; desk_ask_off(); }
+static const wm_item_t DEF_SPECIAL[] = { { "Empty Trash...", NULL, sp_empty, NULL, false }, { NULL }, { "Sleep", NULL, sp_sleep, NULL, false },
+                                         { "Restart...", NULL, sp_restart, NULL, false }, { "Shut Down...", NULL, sp_off, NULL, false } };
+/* the desktop's own menus (and any window without menus of its own), the Special menu included */
+static const wm_menu_t DEF_MENUS[] = { { "File", DEF_FILE, 2 }, { "Edit", DEF_EDIT, 5 }, { "View", DEF_VIEW, 1 }, { "Special", DEF_SPECIAL, 5 } };
 
+/* an app's window with no menus of its own: just File and Edit (View and Special are the desktop's) */
+static const wm_menu_t APP_MENUS[] = { { "File", DEF_FILE, 2 }, { "Edit", DEF_EDIT, 5 } };
 static const wm_menu_t *menus_of(wm_win_t *w, int *n)
 {
     if (w && w->cfg.menu_count) { *n = w->cfg.menu_count; return w->cfg.menus; }
-    *n = 3;
+    bool desktop = !w || !w->cfg.app_name || !strcmp(w->cfg.app_name, "Desktop") || !strcmp(w->cfg.app_name, "Control Panels");
+    if (!desktop) { *n = 2; return APP_MENUS; }
+    *n = 4;
     return DEF_MENUS;
 }
 
@@ -657,6 +668,47 @@ void wm__menubar_refresh(void)
     }
 }
 
+/* the battery in the menu bar: an outline filled to the charge, with the percentage */
+static lv_obj_t *s_batt, *s_batt_pct;
+static void batt_draw(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_target_obj(e);
+    lv_layer_t *l = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    int v = (int)(intptr_t)lv_obj_get_user_data(o), pct = v & 0xff, t = LV_MAX(1, ui_hair());
+    bool charging = v & 0x100;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_opa = LV_OPA_TRANSP;
+    d.border_color = lv_color_hex(C_INK);
+    d.border_width = t;
+    lv_area_t body = { a.x1, a.y1 + PT(2), a.x2 - PT(3), a.y2 - PT(2) };
+    lv_draw_rect(l, &d, &body);
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color = lv_color_hex(C_INK);
+    lv_area_t nub = { a.x2 - PT(2), a.y1 + PT(5), a.x2, a.y2 - PT(5) };
+    lv_draw_rect(l, &d, &nub);
+    int w = (body.x2 - body.x1 - 4 * t) * LV_CLAMP(0, pct, 100) / 100;
+    d.bg_color = lv_color_hex(charging ? 0x0b7a5c : pct <= 15 ? 0xc42d16 : C_INK2);
+    lv_area_t fill = { body.x1 + 2 * t, body.y1 + 2 * t, body.x1 + 2 * t + w, body.y2 - 2 * t };
+    if (w > 0) lv_draw_rect(l, &d, &fill);
+}
+static void batt_paint(void)
+{
+    if (!s_batt) return;
+    plat_battery_t b;
+    plat_battery(&b);
+    if (!b.ready || b.percent < 0) { lv_obj_add_flag(s_batt, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(s_batt_pct, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_remove_flag(s_batt, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_batt_pct, LV_OBJ_FLAG_HIDDEN);
+    intptr_t v = LV_CLAMP(0, b.percent, 100) | (b.charging ? 0x100 : 0);
+    if ((intptr_t)lv_obj_get_user_data(s_batt) != v) { lv_obj_set_user_data(s_batt, (void *)v); lv_obj_invalidate(s_batt); }
+    char t[12];
+    snprintf(t, sizeof t, "%d%%", b.percent);
+    lv_label_set_text(s_batt_pct, t);
+}
+static void batt_click(lv_event_t *e) { (void)e; app_open("panels", "energy"); }      /* opens the Energy panel */
 static void clock_tick(lv_timer_t *t)
 {
     (void)t;
@@ -664,6 +716,7 @@ static void clock_tick(lv_timer_t *t)
     char b[24];
     plat_time_text(b, sizeof b);
     lv_label_set_text(s_clock, b);
+    batt_paint();
 }
 
 void wm__lock_badge(bool on) { if (s_lockbadge) { if (on) lv_obj_remove_flag(s_lockbadge, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_lockbadge, LV_OBJ_FLAG_HIDDEN); } }
@@ -699,6 +752,23 @@ void wm__menubar_build(void)
     lv_obj_remove_flag(right, LV_OBJ_FLAG_CLICKABLE);
     s_lockbadge = ui_label(right, "\xe2\x96\xa0 touch locked", T5F_META, C_DOWN);
     lv_obj_add_flag(s_lockbadge, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *bw = lv_obj_create(right);
+    lv_obj_remove_style_all(bw);
+    lv_obj_set_size(bw, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_layout(bw, LV_LAYOUT_FLEX);
+    lv_obj_set_flex_flow(bw, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(bw, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(bw, PT(3), 0);
+    lv_obj_remove_flag(bw, LV_OBJ_FLAG_SCROLLABLE);
+    s_batt = lv_obj_create(bw);
+    lv_obj_remove_style_all(s_batt);
+    lv_obj_set_size(s_batt, PT(22), PT(13));
+    lv_obj_remove_flag(s_batt, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_batt, batt_draw, LV_EVENT_DRAW_MAIN, NULL);
+    s_batt_pct = ui_label(bw, "", T5F_META, C_INK);
+    lv_obj_add_flag(bw, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(bw, batt_click, LV_EVENT_CLICKED, NULL);
+    batt_paint();
     s_clock = ui_label(right, "--:--", T5F_UI, C_INK);
     /* the Application menu: icon and name of the app in front */
     s_app_title = lv_obj_create(right);

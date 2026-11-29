@@ -34,6 +34,7 @@ void ui_popup_set(lv_obj_t *p, int sel);
 lv_obj_t *ui_slider(lv_obj_t *parent, int w_pt, int min, int max, int value, int ticks, bool pointed, lv_event_cb_t cb, void *arg);
 int ui_slider_get(lv_obj_t *s);
 void ui_slider_set(lv_obj_t *s, int value);
+void ui_slider_set_range(lv_obj_t *s, int min, int max);
 
 /* Group box (primary: etched, bold title; secondary: 1 pt, plain title). Returns the
  * column that holds the group's controls. */
@@ -49,6 +50,14 @@ lv_obj_t *ui_tabs(lv_obj_t *parent, const char *const *names, int n, int sel, lv
 
 /* One-line text field: white, framed, lavender focus ring. */
 lv_obj_t *ui_field(lv_obj_t *parent, const char *text, int w_pt);
+/* A password field: shows bullets, and while it exists key logging (console "keys") hides keys. */
+lv_obj_t *ui_secret_field(lv_obj_t *parent, int w_pt);
+/* An invisible object that takes typed keys (LV_EVENT_KEY: cb gets lv_event_get_key) for a window
+ * with no text field: digits for a calculator, arrows for a game. Focus it in the window's
+ * on_focus; it's focused when made. */
+lv_obj_t *ui_key_catcher(lv_obj_t *parent, lv_event_cb_t cb, void *arg);
+void ui_key_catcher_focus(lv_obj_t *catcher);
+extern volatile bool ui_secret_typing;
 
 /* Little arrows (13 x 23 pt): VALUE_CHANGED with an int* +1 / -1 as the event parameter;
  * repeats while held. */
@@ -61,6 +70,10 @@ lv_obj_t *ui_scrollview(lv_obj_t *parent, bool horizontal_too);
 /* Progress bar: 12 pt tall, inset track, lavender fill (0..100). */
 lv_obj_t *ui_progress(lv_obj_t *parent, int w_pt);
 void ui_progress_set(lv_obj_t *p, int pct);
+/* A usage bar: gradient fill for the part in use, a paler one up to the part set aside
+ * (both in tenths of a percent; reserved 0 = none). */
+lv_obj_t *ui_usage(lv_obj_t *parent, int w_pt);
+void ui_usage_set(lv_obj_t *o, int used_permille, int reserved_permille);
 
 /* Push, release and drag sounds for a custom clickable object. */
 void ui_sounds(lv_obj_t *o);

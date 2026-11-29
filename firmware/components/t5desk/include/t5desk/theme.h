@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 /* Desktop theme: colors, UI scale, fonts and drawing helpers. Every size in the desktop's
  * API is in points; PT() turns points into pixels at the current scale (default 2x). */
 #include <stdbool.h>
@@ -36,7 +36,7 @@ extern int ui_scale_idx;          /* UI_SCALE_* */
 static inline int PT(int v) { return v * ui_scale_q / 2; }
 static inline int PX2PT(int px) { return px * 2 / ui_scale_q; }
 /* Frame strokes: 1 px at 1x, 2 px at 1.5x, 3 px at 2x (heavier than 1 pt on purpose). */
-static inline int ui_line(void) { return ui_scale_q == 2 ? 1 : ui_scale_q == 3 ? 2 : 3; }
+static inline int ui_line(void) { return ui_scale_q == 2 ? 1 : 2; }
 /* Hairlines and bevels: whole pixels, 1 pt rounded down. */
 static inline int ui_hair(void) { return ui_scale_q / 2; }
 

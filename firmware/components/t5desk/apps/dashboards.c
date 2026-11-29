@@ -93,11 +93,29 @@ static bool dash_load(dash_t *d, const char *name)
 }
 
 /* ---- panes and splitters ------------------------------------------------------------------ */
+/* the chosen pane: a whole ring just inside its edge, over its chart */
+static void ring_draw(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_current_target_obj(e);
+    if (!lv_obj_get_user_data(o)) return;
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    lv_draw_rect_dsc_t r;
+    lv_draw_rect_dsc_init(&r);
+    r.bg_opa = LV_OPA_TRANSP;
+    r.border_color = lv_color_hex(C_SEL);
+    r.border_width = ui_line();
+    lv_draw_rect(lv_event_get_layer(e), &r, &a);
+}
 static void pane_select(dash_t *d, int i)
 {
     d->sel = i;
     for (int k = 0; k < MAXP; k++)
-        if (d->pane[k]) lv_obj_set_style_outline_width(d->pane[k], k == i ? ui_line() : 0, 0);
+        if (d->pane[k]) {                                     /* the ring is drawn after the pane's contents (ring_draw) */
+            lv_obj_set_style_outline_width(d->pane[k], 0, 0);
+            lv_obj_set_user_data(d->pane[k], (void *)(intptr_t)(k == i));
+            lv_obj_invalidate(d->pane[k]);
+        }
 }
 
 static void on_pane_press(lv_event_t *e)
@@ -129,6 +147,7 @@ static void build_panes(dash_t *d)
         lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_style_outline_color(p, lv_color_hex(C_SEL), 0);
         lv_obj_set_style_outline_pad(p, ui_hair(), 0);
+        lv_obj_add_event_cb(p, ring_draw, LV_EVENT_DRAW_POST, NULL);
         lv_obj_add_event_cb(p, on_pane_press, LV_EVENT_PRESSED, d);
         d->pane[i] = p;
         d->cfg[i].window_s = WINDOWS[d->win_idx];

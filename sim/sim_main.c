@@ -135,6 +135,8 @@ int main(int argc, char **argv)
     extern void sim_sensors_start(void);
     sim_sensors_start();
     run_ms(120000);          /* two minutes of sensor history before the desktop starts */
+    /* the startup screen would cover every script's first shots: only with T5SIM_STARTUP=1 */
+    plat_setting_set("startup", getenv("T5SIM_STARTUP") ? 1 : 0);
     desk_start();
     run_ms(300);
 

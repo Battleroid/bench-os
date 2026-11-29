@@ -1,0 +1,18 @@
+# Mesh: the fake node's list, channels, messages; send one and see it acknowledged
+wait 1500
+open mesh
+wait 3000
+shot h01-messages
+type Hello from the bench
+key enter
+wait 4000
+shot h02-sent
+tap 340 200
+wait 400
+shot h03-nodes
+tap 455 200
+wait 2500
+shot h04-map
+tap 1097 255
+wait 2500
+shot h05-zoomed

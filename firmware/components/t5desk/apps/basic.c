@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "t5desk/app.h"
+#include "t5desk/lrt.h"
 #include "t5desk/plat.h"
 #include "t5desk/theme.h"
 #include "t5desk/widgets.h"
@@ -29,37 +30,167 @@ static lv_obj_t *hrow(lv_obj_t *parent, int gap)
 }
 
 /* ---- About --------------------------------------------------------------------------- */
-static wm_win_t *s_about;
-static void about_closed(wm_win_t *w) { (void)w; s_about = NULL; }
+/* About This Computer: the version, what's installed, and live processor and memory use as
+ * gradient bars (dark = in use, pale = set aside), refreshed every second. */
+#define ABOUT_APPS 8
+static PSRAM_BSS struct {
+    wm_win_t *w;
+    lv_obj_t *largest, *uptime, *cpu_bar[2], *cpu_pct[2], *int_bar, *int_txt, *ps_bar, *ps_txt;
+    lv_obj_t *apps;                       /* rows for the Lua apps that are running */
+    int napps;
+    char names[ABOUT_APPS][48];
+    lv_obj_t *app_bar[ABOUT_APPS], *app_txt[ABOUT_APPS];
+    lv_timer_t *tick;
+} A;
+
+static void kb_text(char *b, size_t n, size_t bytes)
+{
+    if (bytes >= 1024 * 1024) snprintf(b, n, "%.1f MB", bytes / 1048576.0);
+    else snprintf(b, n, "%u K", (unsigned)((bytes + 512) / 1024));
+}
+static void used_of(char *b, size_t n, size_t used, size_t total)
+{
+    char u[16], t[16];
+    kb_text(u, sizeof u, used);
+    kb_text(t, sizeof t, total);
+    snprintf(b, n, "%s of %s", u, t);
+}
+/* one row: icon, name, the bar, and its numbers at the right */
+static void usage_row(lv_obj_t *parent, const char *icon, const char *name, lv_obj_t **bar, lv_obj_t **txt)
+{
+    lv_obj_t *r = hrow(parent, 8);
+    lv_obj_set_width(r, LV_PCT(100));
+    lv_obj_t *ic = wm_icon(r, icon, 16);
+    lv_obj_remove_flag(ic, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *nl = ui_label(r, name, T5F_BODY, C_INK);
+    lv_obj_set_width(nl, PT(118));
+    lv_label_set_long_mode(nl, LV_LABEL_LONG_MODE_DOTS);
+    *bar = ui_usage(r, 150);
+    *txt = ui_label(r, "", T5F_META, C_INK2);
+}
+static void about_apps_rebuild(void)
+{
+    lv_obj_clean(A.apps);
+    A.napps = 0;
+    const char *name, *icon;
+    size_t mem, cap;
+    for (int i = 0; A.napps < ABOUT_APPS && lrt_usage(i, &name, &icon, &mem, &cap); i++) {
+        snprintf(A.names[A.napps], sizeof A.names[0], "%s", name);
+        usage_row(A.apps, icon, name, &A.app_bar[A.napps], &A.app_txt[A.napps]);
+        A.napps++;
+    }
+    if (!A.napps) ui_label(A.apps, "No Lua apps are running.", T5F_META, C_INK2);
+}
+static void about_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (!A.w) return;
+    plat_usage_t u;
+    plat_usage(&u);
+    char b[48];
+    kb_text(b, sizeof b, u.ps_largest);
+    lv_label_set_text(A.largest, b);
+    snprintf(b, sizeof b, "%lu:%02lu:%02lu", (unsigned long)(u.uptime_s / 3600), (unsigned long)(u.uptime_s / 60 % 60), (unsigned long)(u.uptime_s % 60));
+    lv_label_set_text(A.uptime, b);
+    for (int c = 0; c < 2; c++) {
+        ui_usage_set(A.cpu_bar[c], u.cpu[c] * 10, 0);
+        snprintf(b, sizeof b, "%d%%", u.cpu[c]);
+        lv_label_set_text(A.cpu_pct[c], b);
+    }
+    size_t iu = u.int_total - u.int_free, pu = u.ps_total - u.ps_free;
+    ui_usage_set(A.int_bar, (int)((uint64_t)iu * 1000 / LV_MAX(u.int_total, 1)), 0);
+    used_of(b, sizeof b, iu, u.int_total);
+    lv_label_set_text(A.int_txt, b);
+    ui_usage_set(A.ps_bar, (int)((uint64_t)pu * 1000 / LV_MAX(u.ps_total, 1)), 0);
+    used_of(b, sizeof b, pu, u.ps_total);
+    lv_label_set_text(A.ps_txt, b);
+    /* Lua apps: rebuild the rows when the set changes, else just update them */
+    const char *name, *icon;
+    size_t mem, cap;
+    int n = 0;
+    bool same = true;
+    while (lrt_usage(n, &name, &icon, &mem, &cap)) { if (n >= A.napps || strcmp(name, A.names[n])) same = false; n++; }
+    if (n != A.napps) same = false;
+    if (!same) { about_apps_rebuild(); wm_fit_height(A.w); }
+    for (int i = 0; i < A.napps && lrt_usage(i, &name, &icon, &mem, &cap); i++) {
+        ui_usage_set(A.app_bar[i], (int)((uint64_t)mem * 1000 / LV_MAX(cap, 1)), 1000);
+        used_of(b, sizeof b, mem, cap);
+        lv_label_set_text(A.app_txt[i], b);
+    }
+}
+static void about_closed(wm_win_t *w)
+{
+    (void)w;
+    if (A.tick) lv_timer_delete(A.tick);
+    memset(&A, 0, sizeof A);
+}
+static lv_obj_t *fact(lv_obj_t *parent, const char *label, const char *value)
+{
+    lv_obj_t *r = hrow(parent, 4);
+    ui_label(r, label, T5F_META, C_INK2);
+    return ui_label(r, value, T5F_META, C_INK);
+}
 static void about_open(const char *arg)
 {
     (void)arg;
-    if (s_about) { wm_focus(s_about); return; }
-    wm_win_cfg_t c = { .title = "About Bench OS", .x = -1, .w = 330, .h = 170, .app_name = "Desktop", .on_close = about_closed };
-    s_about = wm_window(&c);
-    lv_obj_t *b = wm_content(s_about);
-    ui_flex(b, LV_FLEX_FLOW_ROW, 14, 12);
-    wm_icon(b, "bench", 64);
-    lv_obj_t *col = lv_obj_create(b);
-    lv_obj_remove_style_all(col);
-    lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    ui_flex(col, LV_FLEX_FLOW_COLUMN, 4, 0);
-    ui_label(col, "Bench OS", T5F_HERO, C_INK);
-    ui_label(col, "version 0.5.0 · Lua 5.4", T5F_META, C_INK2);
-    ui_label(col, "M5Stack Tab5 \xc2\xb7 ESP32-P4", T5F_META, C_INK2);
-    ui_label(col, "LVGL 9.6 \xc2\xb7 drivers from tab5os (Apache-2.0)", T5F_META, C_INK2);
+    if (A.w) { wm_focus(A.w); return; }
+    wm_win_cfg_t c = { .title = "About This Computer", .x = -1, .w = 470, .h = 300, .app_name = "Desktop", .on_close = about_closed };
+    A.w = wm_window(&c);
+    lv_obj_t *col = column(wm_content(A.w), 8, 12);
+
+    plat_usage_t u;
+    plat_usage(&u);
+    lv_obj_t *top = hrow(col, 14);
+    lv_obj_set_width(top, LV_PCT(100));
+    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    wm_icon(top, "bench", 48);
+    lv_obj_t *id = column(top, 2, 0);
+    lv_obj_set_width(id, LV_SIZE_CONTENT);
+    ui_label(id, "Bench OS", T5F_HERO, C_INK);
+    ui_label(id, "version " BENCH_VERSION " \xc2\xb7 Lua 5.4", T5F_META, C_INK2);
+    ui_label(id, "M5Stack Tab5", T5F_META, C_INK2);
+    ui_label(id, "LVGL 9.6 \xc2\xb7 drivers from tab5os", T5F_META, C_INK2);
+    lv_obj_t *facts = column(top, 2, 0);
+    lv_obj_set_flex_grow(facts, 1);
+    lv_obj_set_width(facts, LV_SIZE_CONTENT);
+    lv_obj_set_flex_align(facts, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    char b[48];
+    snprintf(b, sizeof b, "%u MB", (unsigned)((u.ps_total + (2 << 20) - 1) >> 20));
+    fact(facts, "Built-in Memory:", b);
+    kb_text(b, sizeof b, u.int_total);
+    fact(facts, "Internal RAM:", b);
+    A.largest = fact(facts, "Largest Unused Block:", "");
+    A.uptime = fact(facts, "Up for:", "");
+    fact(facts, "", u.chip ? u.chip : "");
+
+    lv_obj_t *g = ui_group(col, "Processor", false);
+    for (int i = 0; i < 2; i++) {
+        snprintf(b, sizeof b, "Core %d", i + 1);
+        usage_row(g, "chip", b, &A.cpu_bar[i], &A.cpu_pct[i]);
+    }
+    g = ui_group(col, "Memory", false);
+    usage_row(g, "internal", "Internal RAM", &A.int_bar, &A.int_txt);
+    usage_row(g, "internal", "PSRAM", &A.ps_bar, &A.ps_txt);
+    g = ui_group(col, "Lua Apps", false);
+    A.apps = column(g, 4, 0);
+    about_apps_rebuild();
+    A.tick = lv_timer_create(about_tick, 1000, NULL);
+    about_tick(NULL);
+    wm_fit_height(A.w);
 }
-static const app_t ABOUT = { "about", "About Bench OS", "bench", about_open, false };
+static const app_t ABOUT = { "about", "About This Computer", "bench", about_open, false };
 void app_about_register(void) { app_register(&ABOUT); }
 
 /* ---- control panels ------------------------------------------------------------------ */
-enum { P_APPEARANCE, P_DATETIME, P_DISPLAY, P_SOUND, P_TOUCH, P_N };
-static const char *const PANEL_ID[P_N] = { "appearance", "datetime", "display", "sound", "touch" };
-static const char *const PANEL_TITLE[P_N] = { "Appearance", "Date & Time", "Display", "Sound", "Touch & Keyboard" };
+enum { P_APPEARANCE, P_DATETIME, P_DISPLAY, P_ENERGY, P_NETWORK, P_SOUND, P_TOUCH, P_N };
+static const char *const PANEL_ID[P_N] = { "appearance", "datetime", "display", "energy", "network", "sound", "touch" };
+static const char *const PANEL_TITLE[P_N] = { "Appearance", "Date & Time", "Display", "Energy", "Network", "Sound", "Touch & Keyboard" };
 static wm_win_t *s_panel[P_N];
 
+static void net_closed_hook(void);
 static void panel_closed(wm_win_t *w)
 {
+    if (s_panel[P_NETWORK] == w) { s_panel[P_NETWORK] = NULL; net_closed_hook(); }
     for (int i = 0; i < P_N; i++) if (s_panel[i] == w) s_panel[i] = NULL;
 }
 static lv_obj_t *panel_window(int p, int w, int h)
@@ -125,6 +256,64 @@ static void display_build(void)
     ui_caption(g, "Windows reopen at the new size.", 55);
 }
 
+/* Energy: the battery, and when the display sleeps */
+static const int SLEEP_MIN[] = { 1, 2, 5, 10, 30, 0 };
+static struct { lv_obj_t *bar, *state, *detail; } E;
+static void energy_paint(lv_timer_t *t)
+{
+    (void)t;
+    if (!E.bar) return;
+    plat_battery_t b;
+    plat_battery(&b);
+    char a[96], d[96];
+    if (!b.ready || b.percent < 0) {
+        snprintf(a, sizeof a, "Reading the battery...");
+        d[0] = 0;
+    } else {
+        if (b.charging) snprintf(a, sizeof a, "%d%%, charging from USB", b.percent);
+        else if (b.usb) snprintf(a, sizeof a, "%d%%, %s", b.percent, b.full ? "full, on USB power" : "on USB power");
+        else if (b.minutes_left > 0) snprintf(a, sizeof a, "%d%%, about %d h %02d min left", b.percent, b.minutes_left / 60, b.minutes_left % 60);
+        else snprintf(a, sizeof a, "%d%% on battery", b.percent);
+        snprintf(d, sizeof d, "%.2f V \xc2\xb7 %d mA %s", b.mv / 1000.0, b.ma < 0 ? -b.ma : b.ma, b.ma < 0 ? "in" : "out");
+    }
+    ui_usage_set(E.bar, b.percent > 0 ? b.percent * 10 : 0, 0);
+    lv_label_set_text(E.state, a);
+    lv_label_set_text(E.detail, d);
+}
+static void energy_gone(lv_event_t *e) { lv_timer_delete(lv_event_get_user_data(e)); memset(&E, 0, sizeof E); }
+static void on_sleep_after(lv_event_t *e)
+{
+    int i = ui_popup_get(lv_event_get_current_target_obj(e));
+    plat_setting_set("sleep_min", SLEEP_MIN[LV_CLAMP(0, i, 5)]);
+}
+static void on_sleep_now(lv_event_t *e) { (void)e; desk_sleep(); }
+static void energy_build(void)
+{
+    lv_obj_t *b = panel_window(P_ENERGY, 360, 230);
+    lv_obj_t *g = ui_group(b, "Battery", false);
+    lv_obj_t *r = hrow(g, 8);
+    E.bar = ui_usage(r, 200);
+    E.state = ui_label(g, "", T5F_BODY, C_INK);
+    E.detail = ui_label(g, "", T5F_META, C_INK2);
+    g = ui_group(b, "Sleep", false);
+    wm_item_t it[6];
+    memset(it, 0, sizeof it);
+    static const char *const L[] = { "1 minute", "2 minutes", "5 minutes", "10 minutes", "30 minutes", "Never" };
+    int cur = plat_setting_get("sleep_min", 5), sel = 2;
+    for (int i = 0; i < 6; i++) { it[i].label = L[i]; if (SLEEP_MIN[i] == cur) sel = i; }
+    lv_obj_t *slot = ui_labeled(g, "Display sleeps after:", 140);
+    ui_popup(slot, it, 6, sel, 130, on_sleep_after, NULL);
+    lv_obj_t *hint = ui_label(g, "Not while something is recording or playing.", T5F_META, C_INK2);
+    lv_obj_set_width(hint, LV_PCT(100));
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *br = hrow(g, 8);
+    ui_button(br, "Sleep Now", false, on_sleep_now, NULL);
+    ui_label(br, "A tap or a key wakes it.", T5F_META, C_INK2);
+    lv_timer_t *t = lv_timer_create(energy_paint, 1000, NULL);
+    lv_obj_add_event_cb(E.bar, energy_gone, LV_EVENT_DELETE, t);
+    energy_paint(NULL);
+}
+
 /* Sound */
 static void on_vol(lv_event_t *e)
 {
@@ -134,6 +323,13 @@ static void on_vol(lv_event_t *e)
 }
 static void on_vol_done(lv_event_t *e) { (void)e; plat_sound("alert"); }    /* a sample at the new level */
 static void on_sounds(lv_event_t *e) { plat_setting_set("sounds", ui_check_get(lv_event_get_current_target_obj(e))); }
+/* where the sound goes: the 3.5 mm jack switches it (the driver does that; this just says so) */
+static void out_tick(lv_timer_t *t)
+{
+    lv_obj_t *l = lv_timer_get_user_data(t);
+    lv_label_set_text(l, plat_headphones() ? "Headphones (plugged into the 3.5 mm jack)" : "Built-in speaker (plug in headphones to switch)");
+}
+static void out_gone(lv_event_t *e) { lv_timer_delete(lv_event_get_user_data(e)); }
 static void sound_build(void)
 {
     lv_obj_t *b = panel_window(P_SOUND, 320, 190);
@@ -143,6 +339,11 @@ static void sound_build(void)
     lv_obj_t *sl = ui_slider(r, 200, 0, 100, plat_setting_get("volume", 60), 8, true, on_vol, NULL);
     lv_obj_add_event_cb(sl, on_vol_done, LV_EVENT_RELEASED, NULL);
     wm_icon(r, "speaker", 20);
+    g = ui_group(b, "Output", false);
+    lv_obj_t *out = ui_label(g, "", T5F_BODY, C_INK);
+    lv_timer_t *t = lv_timer_create(out_tick, 1000, out);
+    lv_obj_add_event_cb(out, out_gone, LV_EVENT_DELETE, t);
+    out_tick(t);
     g = ui_group(b, "Interface", false);
     ui_check(g, "Play interface sounds", plat_setting_get("sounds", 1), on_sounds, NULL);
 }
@@ -237,6 +438,267 @@ static void touch_build(void)
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
 }
 
+/* Network: Wi-Fi on or off, the networks in range, joining one (a password sheet for a new
+ * secured network), forgetting a saved one. Refreshes twice a second while open. */
+#define NET_ROWS 16
+static PSRAM_BSS struct {
+    lv_obj_t *on, *state, *detail, *list, *rows[NET_ROWS], *join, *forget, *rescan;
+    plat_wifi_ap_t ap[NET_ROWS];
+    int n, sel;
+    char sig[NET_ROWS * 40];                 /* what the list shows, to rebuild only on change */
+    lv_timer_t *tick;
+    wm_win_t *pw;                            /* the password sheet */
+    lv_obj_t *pw_field, *pw_remember;
+    char pw_ssid[33], watch[33];             /* a join started here: tell if it fails */
+    bool watching, watch_seen;               /* seen it reach "joining" (so an old error isn't this one's) */
+} N;
+
+static const char *const NET_OK[] = { "OK" };
+static int bars_of(int rssi) { return rssi > -55 ? 4 : rssi > -67 ? 3 : rssi > -78 ? 2 : 1; }
+static void bars_draw(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_target_obj(e);
+    lv_layer_t *l = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    int n = (int)(intptr_t)lv_obj_get_user_data(o), w = (a.x2 - a.x1 + 1) / 4;
+    for (int i = 0; i < 4; i++) {
+        lv_draw_rect_dsc_t d;
+        lv_draw_rect_dsc_init(&d);
+        d.bg_color = lv_color_hex(i < n ? C_INK : 0xa0a0a0);
+        lv_area_t r = { a.x1 + i * w, a.y2 - (a.y2 - a.y1) * (i + 1) / 4, a.x1 + i * w + w - PT(1) - 1, a.y2 };
+        lv_draw_rect(l, &d, &r);
+    }
+}
+static lv_obj_t *signal_bars(lv_obj_t *parent, int rssi)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(o, PT(16), PT(11));
+    lv_obj_set_user_data(o, (void *)(intptr_t)bars_of(rssi));
+    lv_obj_add_event_cb(o, bars_draw, LV_EVENT_DRAW_MAIN, NULL);
+    return o;
+}
+static void net_paint_sel(void)
+{
+    plat_wifi_status_t s;
+    plat_wifi_status(&s);
+    for (int i = 0; i < N.n; i++) {
+        bool on = i == N.sel;
+        lv_obj_set_style_bg_opa(N.rows[i], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        for (uint32_t k = 0; k < lv_obj_get_child_count(N.rows[i]); k++) {
+            lv_obj_t *c = lv_obj_get_child(N.rows[i], k);
+            if (lv_obj_check_type(c, &lv_label_class)) lv_obj_set_style_text_color(c, lv_color_hex(C_INK), 0);   /* black on the light highlight */
+        }
+    }
+    bool have = N.sel >= 0 && N.sel < N.n;
+    bool joined = have && s.state == PW_CONNECTED && !strcmp(s.ssid, N.ap[N.sel].ssid);
+    lv_obj_t *jl = lv_obj_get_child(N.join, 0);
+    if (jl) lv_label_set_text(jl, joined ? "Disconnect" : "Join...");
+    if (have && !joined) lv_obj_remove_state(N.join, LV_STATE_DISABLED); else if (!joined) lv_obj_add_state(N.join, LV_STATE_DISABLED);
+    if (joined) lv_obj_remove_state(N.join, LV_STATE_DISABLED);
+    if (have && N.ap[N.sel].saved) lv_obj_remove_state(N.forget, LV_STATE_DISABLED); else lv_obj_add_state(N.forget, LV_STATE_DISABLED);
+}
+static void net_row_click(lv_event_t *e) { N.sel = (int)(intptr_t)lv_event_get_user_data(e); net_paint_sel(); }
+static void net_rebuild(void)
+{
+    plat_wifi_ap_t ap[NET_ROWS];
+    int n = plat_wifi_results(ap, NET_ROWS);
+    char sig[sizeof N.sig];
+    size_t o = 0;
+    sig[0] = 0;
+    for (int i = 0; i < n && o < sizeof sig - 40; i++) o += snprintf(sig + o, sizeof sig - o, "%s|%d|%d;", ap[i].ssid, ap[i].saved, bars_of(ap[i].rssi));
+    if (n == N.n && !strcmp(sig, N.sig)) return;
+    char keep[33] = "";
+    if (N.sel >= 0 && N.sel < N.n) snprintf(keep, sizeof keep, "%s", N.ap[N.sel].ssid);
+    memcpy(N.ap, ap, sizeof ap[0] * n);
+    N.n = n;
+    snprintf(N.sig, sizeof N.sig, "%s", sig);
+    lv_obj_clean(N.list);
+    N.sel = -1;
+    if (!n) {
+        ui_label(N.list, plat_wifi_scanning() ? "Looking for networks..." : "No networks found.", T5F_BODY, C_INK2);
+    }
+    for (int i = 0; i < n; i++) {
+        lv_obj_t *r = lv_obj_create(N.list);
+        lv_obj_remove_style_all(r);
+        lv_obj_set_size(r, LV_PCT(100), PT(22));
+        lv_obj_set_style_bg_color(r, lv_color_hex(C_THUMB), 0);
+        ui_flex(r, LV_FLEX_FLOW_ROW, 8, 0);
+        lv_obj_set_style_pad_hor(r, PT(6), 0);
+        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(r, net_row_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        signal_bars(r, ap[i].rssi);
+        lv_obj_t *nm = ui_label(r, ap[i].ssid, T5F_BODY, C_INK);
+        lv_obj_set_flex_grow(nm, 1);
+        lv_label_set_long_mode(nm, LV_LABEL_LONG_MODE_DOTS);
+        if (ap[i].saved) ui_label(r, "Saved", T5F_META, C_INK2);
+        if (ap[i].secured) { lv_obj_t *ic = wm_icon(r, "lock", 12); lv_obj_remove_flag(ic, LV_OBJ_FLAG_CLICKABLE); }
+        N.rows[i] = r;
+        if (!strcmp(ap[i].ssid, keep)) N.sel = i;
+    }
+    net_paint_sel();
+}
+static void net_status_paint(void)
+{
+    plat_wifi_status_t s;
+    plat_wifi_status(&s);
+    ui_check_set(N.on, s.enabled);
+    char a[80], b[96];
+    switch (s.state) {
+    case PW_OFF: snprintf(a, sizeof a, "Wi-Fi is off"); b[0] = 0; break;
+    case PW_STARTING: snprintf(a, sizeof a, "Starting Wi-Fi..."); b[0] = 0; break;
+    case PW_CONNECTING: snprintf(a, sizeof a, "Joining %s...", s.ssid); b[0] = 0; break;
+    case PW_CONNECTED:
+        snprintf(a, sizeof a, "Connected to %s", s.ssid);
+        snprintf(b, sizeof b, "%s \xc2\xb7 %s signal%s", s.ip, bars_of(s.rssi) >= 3 ? "strong" : bars_of(s.rssi) == 2 ? "fair" : "weak",
+                 s.time_synced ? " \xc2\xb7 clock set from the network" : "");
+        break;
+    case PW_FAILED: snprintf(a, sizeof a, "The Wi-Fi radio isn't answering"); snprintf(b, sizeof b, "Trying again shortly."); break;
+    default: snprintf(a, sizeof a, "Not connected"); snprintf(b, sizeof b, "%s", s.error[0] ? s.error : "Choose a network below."); break;
+    }
+    lv_label_set_text(N.state, a);
+    lv_label_set_text(N.detail, b);
+    /* a join started here that failed: say so once */
+    if (N.watching && (s.state == PW_CONNECTING || s.state == PW_CONNECTED)) N.watch_seen = true;
+    if (N.watching && strcmp(s.ssid, N.watch) == 0 && s.state == PW_CONNECTED) N.watching = false;
+    else if (N.watching && N.watch_seen && s.state == PW_IDLE && s.error[0]) {
+        N.watching = false;
+        char t[96];
+        snprintf(t, sizeof t, "Couldn't join \"%s\".", N.watch);
+        wm_alert_kind(WM_STOP, t, !strcmp(s.error, "Wrong password") ? "The password wasn't accepted. Check it and try again." : s.error,
+                      NET_OK, 1, 0, NULL, NULL);
+    }
+}
+static void net_tick(lv_timer_t *t) { (void)t; if (!s_panel[P_NETWORK]) return; net_status_paint(); net_rebuild(); }
+static void net_closed_hook(void)
+{
+    if (N.tick) lv_timer_delete(N.tick);
+    if (N.pw) wm_close(N.pw);
+    memset(&N, 0, sizeof N);
+}
+static void on_wifi_on(lv_event_t *e)
+{
+    bool on = ui_check_get(lv_event_get_current_target_obj(e));
+    plat_wifi_enable(on);
+    if (on) plat_wifi_scan();
+}
+static void on_rescan(lv_event_t *e) { (void)e; plat_wifi_scan(); }
+static void start_join(const char *ssid, const char *pass, bool remember)
+{
+    plat_wifi_join(ssid, pass, remember);
+    snprintf(N.watch, sizeof N.watch, "%s", ssid);
+    N.watching = true;
+    N.watch_seen = false;
+}
+static void pw_closed(wm_win_t *w) { (void)w; N.pw = NULL; N.pw_field = NULL; }
+static void pw_cancel(lv_event_t *e) { (void)e; if (N.pw) wm_close(N.pw); }
+static void pw_join(lv_event_t *e)
+{
+    (void)e;
+    if (!N.pw) return;
+    const char *p = lv_textarea_get_text(N.pw_field);
+    if (strlen(p) < 8) { wm_alert_kind(WM_CAUTION, "That password is too short.", "Wi-Fi passwords have at least 8 characters.", NET_OK, 1, 0, NULL, NULL); return; }
+    start_join(N.pw_ssid, p, ui_check_get(N.pw_remember));
+    wm_close(N.pw);                       /* the field (and the password) goes with it */
+}
+static void password_sheet(const char *ssid)
+{
+    if (N.pw) wm_close(N.pw);
+    snprintf(N.pw_ssid, sizeof N.pw_ssid, "%s", ssid);
+    char t[64];
+    snprintf(t, sizeof t, "Join %s", ssid);
+    wm_win_cfg_t c = { .title = t, .x = -1, .w = 340, .h = 170, .app_name = "Control Panels", .on_close = pw_closed };
+    N.pw = wm_window(&c);
+    lv_obj_t *col = column(wm_content(N.pw), 8, 12);
+    lv_obj_t *top = hrow(col, 12);
+    wm_icon(top, "lock", 32);
+    char m[96];
+    snprintf(m, sizeof m, "\"%s\" needs a password.", ssid);
+    lv_obj_t *ml = ui_label(top, m, T5F_UI, C_INK);
+    lv_obj_set_width(ml, PT(250));
+    lv_label_set_long_mode(ml, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *slot = ui_labeled(col, "Password:", 70);
+    N.pw_field = ui_secret_field(slot, 220);
+    lv_obj_add_event_cb(N.pw_field, pw_join, LV_EVENT_READY, NULL);     /* Enter in the field joins */
+    lv_group_t *g = lv_group_get_default();
+    if (g) { lv_group_add_obj(g, N.pw_field); lv_group_focus_obj(N.pw_field); }
+    N.pw_remember = ui_check(col, "Remember this network", true, NULL, NULL);
+    lv_obj_t *br = lv_obj_create(col);
+    lv_obj_remove_style_all(br);
+    lv_obj_set_size(br, LV_PCT(100), LV_SIZE_CONTENT);
+    ui_flex(br, LV_FLEX_FLOW_ROW, 12, 0);
+    lv_obj_set_flex_align(br, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    ui_button(br, "Cancel", false, pw_cancel, NULL);
+    ui_button(br, "Join", true, pw_join, NULL);
+    wm_fit_height(N.pw);
+}
+static void on_join(lv_event_t *e)
+{
+    (void)e;
+    if (N.sel < 0 || N.sel >= N.n) return;
+    const plat_wifi_ap_t *a = &N.ap[N.sel];
+    plat_wifi_status_t s;
+    plat_wifi_status(&s);
+    if (s.state == PW_CONNECTED && !strcmp(s.ssid, a->ssid)) { plat_wifi_leave(); return; }
+    if (a->saved) start_join(a->ssid, NULL, false);
+    else if (!a->secured) start_join(a->ssid, "", false);
+    else password_sheet(a->ssid);
+}
+static void forget_answer(int b, void *arg) { (void)arg; if (b == 1 && N.sel >= 0 && N.sel < N.n) { plat_wifi_forget(N.ap[N.sel].ssid); N.sig[0] = 0; N.n = -1; } }
+static void on_forget(lv_event_t *e)
+{
+    (void)e;
+    if (N.sel < 0 || N.sel >= N.n) return;
+    static const char *const btns[] = { "Cancel", "Forget" };
+    char t[80];
+    snprintf(t, sizeof t, "Forget \"%s\"?", N.ap[N.sel].ssid);
+    wm_alert_kind(WM_CAUTION, t, "Bench OS won't join it again until you enter its password.", btns, 2, 0, forget_answer, NULL);
+}
+static void network_build(void)
+{
+    lv_obj_t *b = panel_window(P_NETWORK, 420, 340);
+    lv_obj_t *g = ui_group(b, "Wi-Fi", false);
+    lv_obj_t *r = hrow(g, 14);
+    lv_obj_set_width(r, LV_PCT(100));
+    N.on = ui_check(r, "On", true, on_wifi_on, NULL);
+    lv_obj_t *st = column(r, 2, 0);
+    lv_obj_set_flex_grow(st, 1);
+    lv_obj_set_width(st, LV_SIZE_CONTENT);
+    N.state = ui_label(st, "", T5F_UI, C_INK);
+    N.detail = ui_label(st, "", T5F_META, C_INK2);
+    g = ui_group(b, "Networks", false);
+    lv_obj_t *box = lv_obj_create(g);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, LV_PCT(100), PT(110));
+    lv_obj_set_style_bg_color(box, lv_color_hex(C_HI), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(box, lv_color_hex(C_INK), 0);
+    lv_obj_set_style_border_width(box, ui_hair(), 0);
+    N.list = ui_scrollview(box, false);
+    ui_flex(N.list, LV_FLEX_FLOW_COLUMN, 0, 2);
+    lv_obj_t *br = lv_obj_create(g);
+    lv_obj_remove_style_all(br);
+    lv_obj_set_size(br, LV_PCT(100), LV_SIZE_CONTENT);
+    ui_flex(br, LV_FLEX_FLOW_ROW, 12, 0);
+    lv_obj_set_flex_align(br, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    N.rescan = ui_button(br, "Scan Again", false, on_rescan, NULL);
+    lv_obj_t *sp = lv_obj_create(br);
+    lv_obj_remove_style_all(sp);
+    lv_obj_set_flex_grow(sp, 1);
+    N.forget = ui_button(br, "Forget", false, on_forget, NULL);
+    N.join = ui_button(br, "Join...", true, on_join, NULL);
+    wm_help(N.join, "Join", "Joins the network chosen above. A new secured network asks for its password first.");
+    N.sel = -1;
+    N.n = -1;
+    plat_wifi_scan();
+    net_status_paint();
+    net_rebuild();
+    N.tick = lv_timer_create(net_tick, 500, NULL);
+}
+
 static void panels_open(const char *arg)
 {
     int p = P_APPEARANCE;
@@ -247,6 +709,8 @@ static void panels_open(const char *arg)
     case P_DATETIME: datetime_build(); break;
     case P_DISPLAY: display_build(); break;
     case P_SOUND: sound_build(); break;
+    case P_NETWORK: network_build(); break;
+    case P_ENERGY: energy_build(); break;
     default: touch_build(); break;
     }
     if (s_panel[p]) wm_fit_height(s_panel[p]);
@@ -260,10 +724,12 @@ static const wm_item_t PANEL_ITEMS[] = {
     { "Appearance", NULL, open_panel, (void *)"appearance" },
     { "Date & Time", NULL, open_panel, (void *)"datetime" },
     { "Display", NULL, open_panel, (void *)"display" },
+    { "Energy", NULL, open_panel, (void *)"energy" },
+    { "Network", NULL, open_panel, (void *)"network" },
     { "Sound", NULL, open_panel, (void *)"sound" },
     { "Touch & Keyboard", NULL, open_panel, (void *)"touch" },
 };
-const wm_menu_t PANELS_MENU = { "Control Panels", PANEL_ITEMS, 5 };
+const wm_menu_t PANELS_MENU = { "Control Panels", PANEL_ITEMS, 7 };
 
 /* ---- Notes: a plain-text editor; opens text files from Files ----------------------------- */
 typedef struct { char path[192]; lv_obj_t *ta; wm_item_t file[3]; wm_menu_t menus[1]; } note_t;
@@ -343,5 +809,5 @@ static void notes_open(const char *arg)
     if (g) { lv_group_add_obj(g, ta); lv_group_focus_obj(ta); }
     lv_obj_add_state(ta, LV_STATE_FOCUSED);
 }
-static const app_t NOTES = { "notes", "Notes", "doc", notes_open, true };
+static const app_t NOTES = { "notes", "Notes", "doc", notes_open, APP_ACCESSORY };
 void app_notes_register(void) { app_register(&NOTES); }

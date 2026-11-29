@@ -21,7 +21,7 @@ typedef struct {
     int cross_x;          /* px within the plot */
 } pc_t;
 
-static tsdb_pt_t s_pts[MAXPTS];
+static PSRAM_BSS tsdb_pt_t s_pts[MAXPTS];
 static uint32_t s_link_t[8];
 static bool s_link_on[8];
 
@@ -77,6 +77,22 @@ static void span_label(char *b, size_t n, uint32_t s)
 }
 
 /* ---- line ---------------------------------------------------------------------------- */
+/* Round a range out to tidy ticks (1, 2 or 5 x 10^n) about n_want apart: what a person would
+ * write on an axis. Returns the step; *dec is the decimals it needs. */
+static float nice_range(float *lo, float *hi, int n_want, int *dec)
+{
+    float raw = (*hi - *lo) / (float)n_want;
+    if (!(raw > 0)) raw = 1;
+    float mag = powf(10.f, floorf(log10f(raw))), f = raw / mag;
+    float step = (f < 1.5f ? 1.f : f < 3.5f ? 2.f : f < 7.5f ? 5.f : 10.f) * mag;
+    *lo = floorf(*lo / step) * step;
+    *hi = ceilf(*hi / step) * step;
+    if (*hi - *lo < step) *hi = *lo + step;
+    int d = (int)ceilf(-log10f(step) - 1e-4f);
+    *dec = LV_CLAMP(0, d, 4);
+    return step;
+}
+
 static void draw_line(pc_t *p, lv_layer_t *layer, lv_area_t *a)
 {
     uint32_t now = plat_ms(), span = p->cfg.window_s * 1000, from = now > span ? now - span : 0;
@@ -85,7 +101,7 @@ static void draw_line(pc_t *p, lv_layer_t *layer, lv_area_t *a)
     /* y range over all series */
     float lo = INFINITY, hi = -INFINITY;
     int chs[PC_MAX_SERIES], npts[PC_MAX_SERIES];
-    static tsdb_pt_t pts[PC_MAX_SERIES][MAXPTS / 2];
+    static PSRAM_BSS tsdb_pt_t pts[PC_MAX_SERIES][MAXPTS / 2];
     int maxp = LV_MIN(MAXPTS / 2, (R - L) / PT(2));
     for (int s = 0; s < p->cfg.ns; s++) {
         chs[s] = tsdb_find(p->cfg.ch[s]);
@@ -95,15 +111,15 @@ static void draw_line(pc_t *p, lv_layer_t *layer, lv_area_t *a)
     if (p->cfg.fixed_y) { lo = p->cfg.ymin; hi = p->cfg.ymax; }
     if (!isfinite(lo)) { text(layer, "waiting for data", (L + R) / 2, (T + B) / 2 - PT(6), T5F_LABEL, C_INK2, LV_TEXT_ALIGN_CENTER, R - L); return; }
     if (hi - lo < 1e-3f) { lo -= 0.5f; hi += 0.5f; }
-    float pad = (hi - lo) * 0.08f;
-    if (!p->cfg.fixed_y) { lo -= pad; hi += pad; }
     tsdb_info_t info0;
-    tsdb_info(chs[0], &info0);
+    if (!tsdb_info(chs[0], &info0)) memset(&info0, 0, sizeof info0);
+    int dec = 0;
+    float step = nice_range(&lo, &hi, 3, &dec);             /* tidy ticks: 27.0, 27.5, 28.0... */
     char b[32];
-    for (int k = 0; k <= 3; k++) {
-        int y = B - (B - T) * k / 3;
+    for (float v = lo; v <= hi + step * 0.01f; v += step) {
+        int y = B - (int)((B - T) * (v - lo) / (hi - lo));
         hline(layer, L, R, y, C_GRID, ui_hair());
-        snprintf(b, sizeof b, "%.*f", info0.decimals > 2 ? 2 : info0.decimals, lo + (hi - lo) * k / 3);
+        snprintf(b, sizeof b, "%.*f", dec, v);
         text(layer, b, L - PT(4), y - PT(6), T5F_LABEL, C_INK2, LV_TEXT_ALIGN_RIGHT, PT(40));
     }
     span_label(b, sizeof b, p->cfg.window_s);
@@ -193,13 +209,15 @@ static void draw_bars(pc_t *p, lv_layer_t *layer, lv_area_t *a)
     if (!any) { text(layer, "waiting for data", (L + R) / 2, (T + B) / 2, T5F_LABEL, C_INK2, LV_TEXT_ALIGN_CENTER, R - L); return; }
     if (p->cfg.fixed_y) { lo = p->cfg.ymin; hi = p->cfg.ymax; }
     if (hi <= lo) hi = lo + 1;
-    tsdb_info_t in;
-    tsdb_info(ch, &in);
+    if (lo > 0) lo = 0;                                       /* bars stand on zero */
+    if (hi < 0) hi = 0;
+    int dec = 0;
+    float step = nice_range(&lo, &hi, 2, &dec);
     char b[24];
-    for (int k = 0; k <= 2; k++) {
-        int y = B - (B - T) * k / 2;
+    for (float tv = lo; tv <= hi + step * 0.01f; tv += step) {
+        int y = B - (int)((B - T) * (tv - lo) / (hi - lo));
         hline(layer, L, R, y, C_GRID, ui_hair());
-        snprintf(b, sizeof b, "%.*f", in.decimals > 1 ? 1 : in.decimals, lo + (hi - lo) * k / 2);
+        snprintf(b, sizeof b, "%.*f", dec, tv);
         text(layer, b, L - PT(4), y - PT(6), T5F_LABEL, C_INK2, LV_TEXT_ALIGN_RIGHT, PT(40));
     }
     int slot = (R - L) / NB, bw = LV_MIN(PT(24), slot * 6 / 10);
@@ -249,7 +267,7 @@ static void draw_hist(pc_t *p, lv_layer_t *layer, lv_area_t *a)
     }
     hline(layer, L, R, B, C_INK2, ui_hair());
     tsdb_info_t in;
-    tsdb_info(ch, &in);
+    if (!tsdb_info(ch, &in)) memset(&in, 0, sizeof in);
     char b[24];
     fmt_val(b, sizeof b, lo, in.decimals, in.unit);
     text(layer, b, L, B + PT(2), T5F_LABEL, C_INK2, LV_TEXT_ALIGN_LEFT, PT(80));
@@ -263,7 +281,7 @@ static void draw_gauge(pc_t *p, lv_layer_t *layer, lv_area_t *a)
     int ch = tsdb_find(p->cfg.ch[0]);
     tsdb_info_t in;
     float v = NAN;
-    tsdb_info(ch, &in);
+    if (!tsdb_info(ch, &in)) memset(&in, 0, sizeof in);      /* no such channel (yet): no sensor */
     tsdb_last(ch, &v, NULL);
     float lo = p->cfg.fixed_y ? p->cfg.ymin : 0, hi = p->cfg.fixed_y ? p->cfg.ymax : 0;
     if (!p->cfg.fixed_y) {
@@ -272,6 +290,8 @@ static void draw_gauge(pc_t *p, lv_layer_t *layer, lv_area_t *a)
         if (tsdb_stats(ch, now > 3600000 ? now - 3600000 : 0, now, &mn, &mx, NULL)) { float pad = (mx - mn) * 0.25f + 0.5f; lo = mn - pad; hi = mx + pad; }
         else { lo = 0; hi = 1; }
     }
+    int gdec = 0;
+    nice_range(&lo, &hi, 4, &gdec);                           /* the dial's ends are tidy numbers too */
     int w = a->x2 - a->x1, h = a->y2 - a->y1;
     int r = LV_MIN(w / 2 - PT(12), h - PT(46));
     if (r < PT(12)) return;
@@ -320,6 +340,10 @@ static void draw_gauge(pc_t *p, lv_layer_t *layer, lv_area_t *a)
     lv_draw_rect(layer, &hub, &ha);
     fmt_val(b, sizeof b, v, in.decimals, in.unit);
     text(layer, b, cx, cy + PT(8), T5F_VALUE, C_INK, LV_TEXT_ALIGN_CENTER, w);
+    snprintf(b, sizeof b, "%.*f", gdec, lo);                  /* the range: low in the left corner, high in the right */
+    text(layer, b, a->x1 + PT(4), a->y2 - PT(14), T5F_LABEL, C_INK2, LV_TEXT_ALIGN_LEFT, PT(60));
+    snprintf(b, sizeof b, "%.*f", gdec, hi);
+    text(layer, b, a->x2 - PT(4), a->y2 - PT(14), T5F_LABEL, C_INK2, LV_TEXT_ALIGN_RIGHT, PT(60));
 }
 
 /* ---- stat tile -------------------------------------------------------------------------------- */
@@ -328,18 +352,18 @@ static void draw_stat(pc_t *p, lv_layer_t *layer, lv_area_t *a)
     int ch = tsdb_find(p->cfg.ch[0]);
     tsdb_info_t in;
     float v = NAN;
-    tsdb_info(ch, &in);
+    if (!tsdb_info(ch, &in)) memset(&in, 0, sizeof in);      /* no such channel (yet): no sensor */
     tsdb_last(ch, &v, NULL);
     char b[32];
     snprintf(b, sizeof b, "%.*f", in.decimals, v);
     int x = a->x1 + PT(8), y = a->y1 + PT(4);
-    text(layer, isnan(v) ? "\xe2\x80\x94" : b, x, y, T5F_HERO, C_INK, LV_TEXT_ALIGN_LEFT, a->x2 - x);
+    text(layer, isnan(v) ? "--" : b, x, y, T5F_HERO, C_INK, LV_TEXT_ALIGN_LEFT, a->x2 - x);   /* the hero font has no dash */
     text(layer, in.unit, x, y + lv_font_get_line_height(ui_font(T5F_HERO)), T5F_META, C_INK2, LV_TEXT_ALIGN_LEFT, PT(100));
     const char *st = NULL;
     uint32_t sc = C_OK;
     if (p->cfg.down && !isnan(v) && v >= p->cfg.down) { st = "\xe2\x96\xa0 down"; sc = C_DOWN; }
     else if (p->cfg.warn && !isnan(v) && v >= p->cfg.warn) { st = "\xe2\x96\xb2 warn"; sc = C_WARN; }
-    else if (p->cfg.warn || p->cfg.down) st = "\xe2\x97\x8f ok";
+    else if ((p->cfg.warn || p->cfg.down) && !isnan(v)) st = "\xe2\x97\x8f ok";
     if (!in.live) { st = "\xe2\x96\xa0 no sensor"; sc = C_DOWN; }
     if (st) text(layer, st, a->x2 - PT(6), a->y1 + PT(4), T5F_META, sc, LV_TEXT_ALIGN_RIGHT, PT(100));
     /* sparkline over the window */

@@ -34,7 +34,8 @@ static void hook(lua_State *L, lua_Debug *ar)
         lua_sethook(L, hook, LUA_MASKCOUNT, 1);        /* a pcall in the script can't swallow this */
         luaL_error(L, "stopped");
     }
-    if (a->slice_ms && plat_ms() - a->slice_ms > BUDGET_MS) {
+    /* signed: slice_ms is "now | 1", up to 1 ms in the future, and unsigned it would wrap */
+    if (a->slice_ms && (int32_t)(plat_ms() - a->slice_ms) > BUDGET_MS) {
         a->slice_ms = plat_ms();
         if (!a->cfg.keep_going) {
             snprintf(a->err, sizeof a->err, "It ran for more than %d seconds without pausing. Use sleep() or a timer for long work.", BUDGET_MS / 1000);
@@ -417,6 +418,14 @@ bool lrt_eval(lapp_t *a, const char *code)
 int lrt_count(void) { int n = 0; for (lapp_t *a = s_apps; a; a = a->next) if (!a->stop) n++; return n; }
 const char *lrt_name_at(int i) { for (lapp_t *a = s_apps; a; a = a->next) if (!a->stop && !i--) return a->name; return NULL; }
 void lrt_stop_named(const char *name) { for (lapp_t *a = s_apps; a; a = a->next) if (!strcmp(a->name, name)) lrt_stop(a); }
+bool lrt_usage(int i, const char **name, const char **icon, size_t *mem, size_t *cap)
+{
+    for (lapp_t *a = s_apps; a; a = a->next) if (!a->stop && !i--) {
+        *name = a->name; *icon = a->icon; *mem = a->mem; *cap = a->mem_cap;
+        return true;
+    }
+    return false;
+}
 const char *lrt_icon_named(const char *name) { for (lapp_t *a = s_apps; a; a = a->next) if (!a->stop && !strcmp(a->name, name)) return a->icon; return NULL; }
 
 bool lrt_check(const char *code, const char *chunkname, char *err, size_t n)

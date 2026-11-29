@@ -2,13 +2,21 @@
 
 | What | Where | License |
 |---|---|---|
-| tab5os components (`t5_core`, `t5_pins`, `t5_bsp`, `t5_i2c`, `t5_display`, `t5_input`, `t5_storage`, `t5_ui`, `t5_audio`, `t5_time`, `t5_usb`, `t5_camera`, `esp_driver_ppa`); IMU/power headers in `t5_compat`; the camera tuning file `firmware/camera/sc202cs_tab5.json` | `firmware/components/`, `firmware/camera/` | Apache-2.0, `firmware/components/LICENSE.tab5os`. Source commit: `firmware/components/TAB5OS_COMMIT` |
+| tab5os components (`t5_core`, `t5_pins`, `t5_bsp`, `t5_i2c`, `t5_display`, `t5_input`, `t5_storage`, `t5_ui`, `t5_audio`, `t5_time`, `t5_usb`, `t5_camera`, `t5_battery`, `esp_driver_ppa`); IMU/power headers in `t5_compat`; `t5_wifi/hosted_compat.c`; the C6 bring-up in `t5_wifi/wifi.c` follows tab5os `t5_net/net.c`; the camera tuning file `firmware/camera/sc202cs_tab5.json` | `firmware/components/`, `firmware/camera/` | Apache-2.0, `firmware/components/LICENSE.tab5os`. Source commit: `firmware/components/TAB5OS_COMMIT` |
 | Lua 5.4.7, unmodified (`lua.c` and `luac.c` left out) | `firmware/components/lua/` | MIT, `firmware/components/lua/LICENSE.txt` |
+| minimp3 (lieff/minimp3 at `48e3a085f0e1a99446b34614e1e7f17f09dc2e82`), unmodified headers; sha256 `minimp3.h` eb4b4481…875a, `minimp3_ex.h` ec1240ad…edcf | `firmware/components/minimp3/` | CC0 1.0, `firmware/components/minimp3/LICENSE` |
+| Melexis MLX90640 driver (melexis/mlx90640-library at `f6be7ca1d4a55146b705f3d347f84b773b29cc86`), unmodified; sha256 `MLX90640_API.c` 2c896fdd…4b075f, `MLX90640_API.h` 6cf506c4…67d6, `MLX90640_I2C_Driver.h` 9def89b1…79d3 (full hashes in `SOURCE.txt`) | `firmware/components/mlx90640/` | Apache-2.0, `firmware/components/mlx90640/LICENSE` |
 | Obel Mono | `design/fonts/ObelMono-*.woff2`, baked into `firmware/components/t5fonts/` | SIL OFL 1.1, `design/fonts/OFL.txt` |
 | Archivo | `design/fonts/src/Archivo-VF.ttf`, baked into `firmware/components/t5fonts/` | SIL OFL 1.1, `design/fonts/src/Archivo-OFL.txt` |
-| LVGL, ESP-IDF and managed components (USB host classes, esp_video, esp_cam_sensor, esp_h264, TinyUSB) | fetched at build time | MIT and Apache-2.0 |
+| LVGL, ESP-IDF and managed components (USB host classes, esp_video, esp_cam_sensor, esp_h264, TinyUSB, esp_hosted 3.1.0) | fetched at build time | MIT and Apache-2.0 |
+
+Not included, but used:
+- **Meshtastic.** Bench OS talks to a Meshtastic node with its own small protobuf codec (`t5desk/mesh/`), written from the field numbers in Meshtastic's public documentation and checked against a real node's frames. None of Meshtastic's GPL-3.0 `.proto` files or generated code is copied in.
+- **Map tiles.** `tools/maptiles.py` fetches the USGS National Map "USGSTopo" base map, which USGS publishes as public domain, onto a microSD card. The map credits "U.S. Geological Survey, National Geospatial Program" on screen, as USGS asks. No tiles are in this repository.
 
 Changes to the tab5os files:
 - `t5_ui` drops the Material layer (`ui_md.c`) and USB HID input (`hid_input.c`).
-- IMU auto-rotate, power hooks, idle activity and autosave are stubbed in `t5_compat`.
-- `t5_usb` and `t5_camera` depend on `t5_compat` instead of `t5_power`.
+- IMU auto-rotate, power hooks, idle activity, autosave and the power calls `t5_battery` makes (low power, charge mode, soft off) are stubbed or reimplemented in `t5_compat`; soft off pulses `PWROFF_PULSE` the way tab5os does.
+- `t5_usb`, `t5_camera` and `t5_battery` depend on `t5_compat` instead of `t5_power` and `t5_imu`.
+- `t5_battery/battery_hw.c` borrows the chip temperature sensor's handle from Bench OS (it can only be installed once).
+- `t5_audio/decode.c` decodes MP3 through minimp3; the player task's stack grew for it.

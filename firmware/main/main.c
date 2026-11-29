@@ -11,6 +11,8 @@
 #include "t5_storage/t5_storage.h"
 #include "t5_camera/camera.h"
 #include "t5_usb/usb.h"
+#include "t5_wifi/wifi.h"
+#include "t5_battery/battery.h"
 #include "t5_ui/plane.h"
 #include "t5_time/t5_time.h"
 #include "t5_ui/t5_ui.h"
@@ -47,10 +49,15 @@ static void chord_on_ui(void *p)
 }
 /* Chords always go to the window manager; while a menu or alert is open, so do the keys that
  * drive it (Esc, Enter, arrows). Everything else types into the focused field. */
+static void wake_ui(void *arg) { (void)arg; desk_wake(); }
 static bool key_event(const t5kbd_event_t *ev, void *arg)
 {
     (void)arg;
     console_key_event(ev);
+    if (desk_asleep()) {                       /* a key wakes the display, and does nothing else */
+        if (ev->down) t5_ui_async(wake_ui, NULL);
+        return true;
+    }
     if (!ev->key) return false;
     bool chord = ev->mods & (T5KBD_MOD_CTRL | T5KBD_MOD_ALT);
     uint32_t k = ev->key;
@@ -86,6 +93,9 @@ static void media_wire(void)
     };
     t5_camera_set_host(&host);
     t5_ui_reserve_internal();
+    /* the JPEG decoder service (pictures and movies need it, not only the camera): cheap, the
+     * sensor itself stays off until an app opens it */
+    if (t5_camera_init() != T5_OK) ESP_LOGW(TAG, "JPEG decoder service didn't start");
 }
 
 void app_main(void)
@@ -109,9 +119,11 @@ void app_main(void)
     step("keyboard", t5kbd_init());
     t5kbd_set_hook(key_event, NULL);
     sensors_start();
+    step("battery", t5_battery_init());                     /* the INA226 gauge, 1 Hz */
     step("desktop", t5_ui_sync(build, NULL, 8000));
     t5_display_set_brightness(plat_setting_get("bright", 80));
     t5_ui_reveal();                                          /* backlight on once the first frame is drawn */
+    step("wifi", t5_wifi_init());                            /* after NVS (settings above) and the SD card */
     plat_sound("startup");
     console_start();
     ESP_LOGI(TAG, "BOOT tab5desk %s", FW_VERSION);

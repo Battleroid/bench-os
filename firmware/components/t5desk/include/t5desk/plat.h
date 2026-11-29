@@ -6,6 +6,15 @@
 #include <stdint.h>
 #include "lvgl.h"
 
+/* Big static buffers that only the CPU touches go to PSRAM on the device (internal RAM is the
+ * scarce one): mark them PSRAM_BSS. Zero-filled at start like any .bss. */
+#if defined(ESP_PLATFORM)
+#include "esp_attr.h"
+#define PSRAM_BSS EXT_RAM_BSS_ATTR
+#else
+#define PSRAM_BSS
+#endif
+
 void plat_sound(const char *event);                 /* "click", "open", "close", "collapse", "alert", "trash", ... */
 int plat_setting_get(const char *key, int def);     /* persisted ints (keys <= 15 chars) */
 void plat_setting_set(const char *key, int value);
@@ -29,6 +38,75 @@ bool plat_volume_present(const char *path);
 bool plat_volume_eject(const char *path);          /* removable volumes: unmount so it can be pulled */
 bool plat_volume_space(const char *path, uint64_t *total, uint64_t *free_bytes);
 void plat_restart(void);
+/* Memory and processor use for About This Computer. cpu[] is each core's busy percentage since
+ * the previous call (UI task). */
+typedef struct {
+    size_t int_total, int_free, int_largest;     /* internal RAM */
+    size_t ps_total, ps_free, ps_largest;        /* PSRAM */
+    int ncpu, cpu[2];
+    uint32_t uptime_s;
+    const char *chip;                            /* "ESP32-P4 rev 1.3, 360 MHz" */
+} plat_usage_t;
+void plat_usage(plat_usage_t *u);
+
+/* Wi-Fi (the Network panel). Calls return at once; the work happens elsewhere, so poll status
+ * and results. join: pass NULL for a saved network's password (or an open network). */
+enum { PW_OFF, PW_STARTING, PW_IDLE, PW_CONNECTING, PW_CONNECTED, PW_FAILED };
+typedef struct {
+    int state;                      /* PW_* */
+    bool enabled, time_synced;
+    char ssid[33], ip[16], error[64], c6[32];
+    int rssi;
+} plat_wifi_status_t;
+typedef struct { char ssid[33]; int rssi; bool secured, saved; } plat_wifi_ap_t;
+void plat_wifi_status(plat_wifi_status_t *s);
+void plat_wifi_enable(bool on);
+void plat_wifi_scan(void);
+bool plat_wifi_scanning(void);
+int plat_wifi_results(plat_wifi_ap_t *out, int max);    /* strongest first */
+void plat_wifi_join(const char *ssid, const char *pass, bool remember);
+void plat_wifi_leave(void);
+void plat_wifi_forget(const char *ssid);
+
+/* The USB-A port's serial device (a Meshtastic node), one user at a time. read waits up to
+ * timeout_ms and returns the bytes it got, or -1 once the device has gone. */
+bool plat_usbser_present(void);
+bool plat_usbser_open(int baud);
+void plat_usbser_close(void);
+int plat_usbser_read(void *buf, size_t n, int timeout_ms);
+int plat_usbser_write(const void *buf, size_t n);
+uint32_t plat_unix_time(void);                  /* 0 while the clock isn't set */
+
+/* Media: one sound or video file playing at a time (WAV, MP3, Motion-JPEG AVI). UI task.
+ * A video shows inside video_parent, fitted to its size (NULL: sound only). */
+typedef struct { uint32_t duration_ms, rate; int channels; bool video; int w, h; int fps; } plat_media_info_t;
+enum { PM_NONE, PM_PLAYING, PM_PAUSED, PM_ENDED, PM_ERROR };
+bool plat_media_open(const char *path, lv_obj_t *video_parent, plat_media_info_t *info, char *err, size_t n);
+void plat_media_pause(bool paused);
+void plat_media_seek(uint32_t ms);
+int plat_media_state(uint32_t *pos_ms);         /* PM_* */
+void plat_media_volume(int pct);                /* this file's level under the system volume */
+void plat_media_close(void);
+bool plat_headphones(void);                     /* plugged into the 3.5 mm jack */
+/* Sound recording to a WAV file (16-bit mono), from the built-in microphones. */
+bool plat_srec_start(const char *path, int rate, char *err, size_t n);
+void plat_srec_stop(void);
+bool plat_srec_status(uint32_t *ms, int *peak_dbfs, uint64_t *bytes);   /* false when not recording */
+/* Power: the battery (the INA226 gauge), the display sleeping, turning the Tab5 off. */
+typedef struct {
+    bool ready;                    /* the gauge has a reading */
+    int percent;                   /* -1 unknown */
+    bool usb, charging, full;
+    int minutes_left;              /* on battery; -1 unknown */
+    int mv, ma;                    /* pack voltage, current (+ discharging) */
+} plat_battery_t;
+void plat_battery(plat_battery_t *b);
+void plat_display_sleep(bool asleep);           /* backlight and panel off / back on */
+bool plat_power_off(void);
+/* A JPEG in memory, decoded to RGB565 (malloc'd, w x h pixels, free() it); false if it can't be. */
+bool plat_jpeg_decode(const uint8_t *jpg, size_t len, uint16_t **rgb, int *w, int *h);                      /* false: still running (USB is powering it) */
+int plat_mic_gain(void);                        /* dB, 0..37 */
+void plat_set_mic_gain(int db);
 /* One global lock for data shared with background tasks (the time-series store). */
 void plat_lock(void);
 void plat_unlock(void);
@@ -62,6 +140,14 @@ const char *plat_gpio_pins(void);               /* e.g. "G2 G5 G16 G17 ..." for 
 bool plat_gpio_mode(int pin, int mode);
 bool plat_gpio_write(int pin, bool level);
 int plat_gpio_read(int pin);                    /* 0, 1, or -1 when not allowed */
+/* The backpack's sensors beyond tsdb. The thermal camera (MLX90640): 32 x 24 temperatures in
+ * degrees C, row-major as the sensor sees it; copies the newest picture and the sensor's own
+ * temperature, and returns its sequence number (0: no camera, nothing copied). The gas sensor
+ * (ENS16x): -1 absent, 0 normal, 1 warming up (minutes), 2 first-hour start-up, 3 invalid. */
+#define PLAT_THERMAL_W 32
+#define PLAT_THERMAL_H 24
+uint32_t plat_thermal_frame(float *px, float *ambient);
+int plat_air_validity(void);
 int plat_i2c_scan(uint8_t *found, int max);
 bool plat_i2c_write(uint8_t addr, const uint8_t *data, size_t n);
 bool plat_i2c_read(uint8_t addr, const uint8_t *wr, size_t wn, uint8_t *rd, size_t rn);

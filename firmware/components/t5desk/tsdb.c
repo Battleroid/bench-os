@@ -21,7 +21,7 @@ typedef struct {
     ring_t r10, r60;
 } chan_t;
 
-static chan_t s_ch[TSDB_MAX_CH];
+static PSRAM_BSS chan_t s_ch[TSDB_MAX_CH];
 static int s_n;
 
 static bool ring_init(ring_t *r, int n, uint32_t span)
