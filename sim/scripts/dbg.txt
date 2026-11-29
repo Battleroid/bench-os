@@ -1,0 +1,8 @@
+open panels
+shot d1
+tap 30 20
+shot d2
+tap 900 600
+shot d3
+drag 400 100 300 300 16
+shot d4

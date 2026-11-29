@@ -1,0 +1,180 @@
+// Desktop icons: original designs on a 32-unit grid (same shapes as the design spec),
+// rendered once per size into an ARGB8888 buffer with LVGL's draw API, then shown as images.
+#include <string.h>
+#include "t5desk/theme.h"
+#include "t5desk/wm.h"
+
+typedef enum { OP_END, OP_RECT, OP_CIRCLE, OP_LINE, OP_POLY } op_kind_t;
+typedef struct {
+    op_kind_t k;
+    int16_t a, b, c, d;           /* rect x y w h | circle cx cy r - | line x1 y1 x2 y2 */
+    uint32_t fill, stroke;        /* 0xff000000 bit = none (use NONE) */
+    uint8_t width;                /* stroke width in grid units x 10 */
+    const int8_t *pts;            /* OP_POLY: x0 y0 x1 y1 ... */
+    uint8_t npts;
+} op_t;
+#define NONE 0x01000000u
+#define R(x, y, w, h, f, s) { OP_RECT, x, y, w, h, f, s, 10, NULL, 0 }
+#define C(cx, cy, r, f, s) { OP_CIRCLE, cx, cy, r, 0, f, s, 10, NULL, 0 }
+#define L(x1, y1, x2, y2, s, wd) { OP_LINE, x1, y1, x2, y2, NONE, s, wd, NULL, 0 }
+#define P(arr, f, s) { OP_POLY, 0, 0, 0, 0, f, s, 10, arr, sizeof(arr) / 2 }
+#define END { OP_END, 0, 0, 0, 0, 0, 0, 0, NULL, 0 }
+
+static const int8_t pg_doc[] = { 7, 3, 20, 3, 25, 8, 25, 29, 7, 29 };
+static const int8_t pg_sd[] = { 8, 4, 20, 4, 25, 9, 25, 28, 8, 28 };
+static const int8_t pg_trash[] = { 8, 10, 24, 10, 22, 28, 10, 28 };
+static const int8_t pg_pencil[] = { 14, 27, 16, 21, 25, 12, 28, 15, 19, 24 };
+static const int8_t pg_play[] = { 13, 12, 13, 20, 19, 16 };
+static const int8_t pg_tab[] = { 4, 8, 4, 6, 13, 6, 15, 8 };
+
+static const op_t IC_FILES[] = { P(pg_tab, 0xb9c6ff, 0), R(4, 8, 24, 19, 0xb9c6ff, 0), R(7, 12, 18, 12, 0xffffff, 0),
+    L(10, 16, 22, 16, 0, 10), L(10, 19, 22, 19, 0, 10), END };
+static const op_t IC_DASH[] = { R(3, 5, 26, 22, 0xdedede, 0), R(3, 5, 26, 5, 0xc4c4c4, 0), R(6, 13, 20, 11, 0xeeeeee, 0x808080),
+    L(7, 22, 11, 18, 0x1f3fd6, 20), L(11, 18, 14, 20, 0x1f3fd6, 20), L(14, 20, 19, 14, 0x1f3fd6, 20), L(19, 14, 25, 18, 0x1f3fd6, 20), END };
+static const op_t IC_REC[] = { R(4, 6, 24, 20, 0xdedede, 0), C(12, 16, 5, 0xc42d16, 0), L(20, 12, 25, 12, 0, 10),
+    L(20, 16, 25, 16, 0, 10), L(20, 20, 25, 20, 0, 10), END };
+static const op_t IC_MESH[] = { L(10, 20, 14, 13, 0, 10), L(18, 12, 23, 18, 0, 10), L(11, 23, 22, 21, 0, 10),
+    C(8, 22, 4, 0x45d6a5, 0), C(16, 10, 4, 0x45d6a5, 0), C(25, 20, 4, 0x45d6a5, 0), END };
+static const op_t IC_MEDIA[] = { R(3, 7, 26, 18, 0x17150f, 0), R(5, 9, 3, 2, 0xdedede, NONE), R(12, 9, 3, 2, 0xdedede, NONE),
+    R(19, 9, 3, 2, 0xdedede, NONE), R(5, 22, 3, 2, 0xdedede, NONE), R(12, 22, 3, 2, 0xdedede, NONE), R(19, 22, 3, 2, 0xdedede, NONE),
+    P(pg_play, 0xffd23f, 0), END };
+static const op_t IC_SOUND[] = { R(12, 4, 8, 14, 0xdedede, 0), L(8, 14, 10, 19, 0, 10), L(24, 14, 22, 19, 0, 10),
+    L(10, 19, 16, 22, 0, 10), L(22, 19, 16, 22, 0, 10), L(16, 22, 16, 27, 0, 10), L(11, 27, 21, 27, 0, 10), END };
+static const op_t IC_CAMERA[] = { R(10, 7, 9, 4, 0xa8a8a8, 0), R(3, 10, 26, 16, 0xa8a8a8, 0), C(16, 18, 6, 0x17150f, 0),
+    C(14, 16, 2, 0x8d9fff, NONE), END };
+static const op_t IC_CONSOLE[] = { R(3, 5, 26, 22, 0x17150f, 0), L(7, 12, 11, 15, 0x4cd39f, 20), L(11, 15, 7, 18, 0x4cd39f, 20),
+    L(13, 19, 20, 19, 0x4cd39f, 20), END };
+static const op_t IC_EDITOR[] = { P(pg_doc, 0xffffff, 0), L(10, 12, 19, 12, 0x808080, 10), L(10, 15, 21, 15, 0x808080, 10),
+    L(10, 18, 17, 18, 0x808080, 10), P(pg_pencil, 0xffd23f, 0), END };
+static const op_t IC_PANELS[] = { R(3, 5, 26, 22, 0xdedede, 0), L(9, 8, 9, 24, 0x808080, 10), L(16, 8, 16, 24, 0x808080, 10),
+    L(23, 8, 23, 24, 0x808080, 10), R(6, 11, 6, 4, 0x1f3fd6, 0), R(13, 17, 6, 4, 0x1f3fd6, 0), R(20, 13, 6, 4, 0x1f3fd6, 0), END };
+static const op_t IC_INTERNAL[] = { R(3, 9, 26, 15, 0xc4c4c4, 0), L(3, 20, 29, 20, 0x808080, 10), R(22, 21, 4, 2, 0x0b7a5c, NONE),
+    L(7, 12, 7, 17, 0x808080, 10), L(10, 12, 10, 17, 0x808080, 10), L(13, 12, 13, 17, 0x808080, 10), END };
+static const op_t IC_SD[] = { P(pg_sd, 0x3a3a3a, 0), R(11, 6, 2, 5, 0xffd23f, NONE), R(14, 6, 2, 5, 0xffd23f, NONE),
+    R(17, 6, 2, 5, 0xffd23f, NONE), R(10, 15, 13, 9, 0xdedede, 0), END };
+static const op_t IC_USB[] = { R(11, 4, 10, 8, 0xdedede, 0), R(13, 6, 2, 2, 0, NONE), R(17, 6, 2, 2, 0, NONE),
+    R(9, 12, 14, 17, 0x1f3fd6, 0), END };
+static const op_t IC_TRASH[] = { P(pg_trash, 0xc4c4c4, 0), R(6, 7, 20, 3, 0xdedede, 0), R(13, 5, 6, 2, 0xdedede, 0),
+    L(12, 13, 13, 25, 0x808080, 10), L(16, 13, 16, 25, 0x808080, 10), L(20, 13, 19, 25, 0x808080, 10), END };
+static const op_t IC_FOLDER[] = { P(pg_tab, 0x9a9aff, 0), R(4, 8, 24, 19, 0x9a9aff, 0), L(5, 10, 27, 10, 0xd8d8ff, 10), END };
+static const op_t IC_DOC[] = { P(pg_doc, 0xffffff, 0), L(10, 12, 22, 12, 0x808080, 10), L(10, 15, 22, 15, 0x808080, 10),
+    L(10, 18, 22, 18, 0x808080, 10), L(10, 21, 18, 21, 0x808080, 10), END };
+static const op_t IC_APP[] = { R(5, 5, 22, 22, 0xdedede, 0), R(9, 9, 14, 14, 0x1f3fd6, 0), END };
+static const op_t IC_LUA[] = { P(pg_doc, 0xffffff, 0), C(16, 18, 6, 0x1f3fd6, 0), C(20, 14, 2, 0xffffff, NONE), END };
+static const op_t IC_CHART[] = { P(pg_doc, 0xffffff, 0), L(10, 24, 14, 18, 0x1f3fd6, 15), L(14, 18, 17, 21, 0x1f3fd6, 15),
+    L(17, 21, 22, 13, 0x1f3fd6, 15), END };
+
+/* Bench OS logo: an instrument dial (original design). */
+static const op_t IC_BENCH[] = { C(16, 16, 14, 0x1f3fd6, 0), C(16, 16, 11, 0xfaf8f3, 0), L(6, 19, 8, 18, 0, 15), L(8, 9, 10, 11, 0, 15),
+    L(16, 5, 16, 8, 0, 15), L(24, 9, 22, 11, 0, 15), L(26, 19, 24, 18, 0xc42d16, 15), L(16, 17, 23, 10, 0xc42d16, 25),
+    C(16, 17, 2, 0, NONE), R(11, 22, 10, 3, 0xffd23f, 0), END };
+
+static const struct { const char *name; const op_t *ops; } ICONS[] = {
+    { "bench", IC_BENCH },
+    { "files", IC_FILES }, { "dashboards", IC_DASH }, { "recorder", IC_REC }, { "mesh", IC_MESH }, { "media", IC_MEDIA },
+    { "sound", IC_SOUND }, { "camera", IC_CAMERA }, { "console", IC_CONSOLE }, { "editor", IC_EDITOR }, { "panels", IC_PANELS },
+    { "internal", IC_INTERNAL }, { "sd", IC_SD }, { "usb", IC_USB }, { "trash", IC_TRASH }, { "folder", IC_FOLDER },
+    { "doc", IC_DOC }, { "app", IC_APP }, { "lua", IC_LUA }, { "chart", IC_CHART },
+};
+
+typedef struct { const char *name; int px; lv_draw_buf_t *buf; } cache_t;
+static cache_t s_cache[48];
+static int s_ncache;
+
+static lv_color_t col(uint32_t c) { return lv_color_hex(c & 0xffffff); }
+
+static void draw_ops(lv_layer_t *layer, const op_t *ops, float s, int ox, int oy, bool shadow)
+{
+    for (const op_t *o = ops; o->k != OP_END; o++) {
+        uint32_t fill = shadow ? 0 : o->fill, stroke = shadow ? 0 : o->stroke;
+        lv_opa_t opa = shadow ? LV_OPA_40 : LV_OPA_COVER;
+        int line = LV_MAX(1, (int)(s * o->width / 10 + 0.5f));
+        if (o->k == OP_RECT) {
+            lv_draw_rect_dsc_t d;
+            lv_draw_rect_dsc_init(&d);
+            lv_area_t a = { ox + (int)(o->a * s), oy + (int)(o->b * s), ox + (int)((o->a + o->c) * s) - 1, oy + (int)((o->b + o->d) * s) - 1 };
+            d.bg_opa = (o->fill & NONE) ? LV_OPA_TRANSP : opa;
+            d.bg_color = col(fill);
+            if (!(o->stroke & NONE) && !shadow) { d.border_width = line; d.border_color = col(stroke); d.border_opa = LV_OPA_COVER; }
+            lv_draw_rect(layer, &d, &a);
+        } else if (o->k == OP_CIRCLE) {
+            lv_draw_rect_dsc_t d;
+            lv_draw_rect_dsc_init(&d);
+            int r = (int)(o->c * s);
+            lv_area_t a = { ox + (int)(o->a * s) - r, oy + (int)(o->b * s) - r, ox + (int)(o->a * s) + r, oy + (int)(o->b * s) + r };
+            d.radius = LV_RADIUS_CIRCLE;
+            d.bg_opa = (o->fill & NONE) ? LV_OPA_TRANSP : opa;
+            d.bg_color = col(fill);
+            if (!(o->stroke & NONE) && !shadow) { d.border_width = line; d.border_color = col(stroke); d.border_opa = LV_OPA_COVER; }
+            lv_draw_rect(layer, &d, &a);
+        } else if (o->k == OP_LINE) {
+            lv_draw_line_dsc_t d;
+            lv_draw_line_dsc_init(&d);
+            d.color = col(stroke);
+            d.opa = opa;
+            d.width = line;
+            d.round_start = d.round_end = 1;
+            d.p1 = (lv_point_precise_t){ ox + o->a * s, oy + o->b * s };
+            d.p2 = (lv_point_precise_t){ ox + o->c * s, oy + o->d * s };
+            lv_draw_line(layer, &d);
+        } else if (o->k == OP_POLY) {
+            lv_draw_triangle_dsc_t t;
+            lv_draw_triangle_dsc_init(&t);
+            t.color = col(fill);
+            t.opa = opa;
+            for (int i = 1; i + 1 < o->npts; i++) {   /* convex fan */
+                t.p[0] = (lv_point_precise_t){ ox + o->pts[0] * s, oy + o->pts[1] * s };
+                t.p[1] = (lv_point_precise_t){ ox + o->pts[2 * i] * s, oy + o->pts[2 * i + 1] * s };
+                t.p[2] = (lv_point_precise_t){ ox + o->pts[2 * i + 2] * s, oy + o->pts[2 * i + 3] * s };
+                lv_draw_triangle(layer, &t);
+            }
+            if (!shadow) {
+                lv_draw_line_dsc_t d;
+                lv_draw_line_dsc_init(&d);
+                d.color = col(stroke);
+                d.width = line;
+                for (int i = 0; i < o->npts; i++) {
+                    int j = (i + 1) % o->npts;
+                    d.p1 = (lv_point_precise_t){ ox + o->pts[2 * i] * s, oy + o->pts[2 * i + 1] * s };
+                    d.p2 = (lv_point_precise_t){ ox + o->pts[2 * j] * s, oy + o->pts[2 * j + 1] * s };
+                    lv_draw_line(layer, &d);
+                }
+            }
+        }
+    }
+}
+
+static lv_draw_buf_t *render(const op_t *ops, int px)
+{
+    lv_draw_buf_t *buf = lv_draw_buf_create(px, px, LV_COLOR_FORMAT_ARGB8888, LV_STRIDE_AUTO);
+    if (!buf) return NULL;
+    lv_draw_buf_clear(buf, NULL);
+    lv_obj_t *cv = lv_canvas_create(lv_layer_sys());
+    lv_canvas_set_draw_buf(cv, buf);
+    lv_layer_t layer;
+    lv_canvas_init_layer(cv, &layer);
+    float s = px / 33.0f;
+    int sh = LV_MAX(1, (int)(s + 0.5f));
+    draw_ops(&layer, ops, s, sh, sh, true);       /* 1-unit drop shadow */
+    draw_ops(&layer, ops, s, 0, 0, false);
+    lv_canvas_finish_layer(cv, &layer);
+    lv_obj_delete(cv);
+    return buf;
+}
+
+lv_obj_t *wm_icon(lv_obj_t *parent, const char *name, int size_pt)
+{
+    int px = PT(size_pt);
+    const op_t *ops = IC_APP;
+    for (size_t i = 0; i < sizeof ICONS / sizeof ICONS[0]; i++) if (!strcmp(ICONS[i].name, name)) { ops = ICONS[i].ops; break; }
+    lv_draw_buf_t *buf = NULL;
+    for (int i = 0; i < s_ncache; i++) if (s_cache[i].px == px && !strcmp(s_cache[i].name, name)) { buf = s_cache[i].buf; break; }
+    if (!buf) {
+        buf = render(ops, px);
+        if (buf && s_ncache < (int)(sizeof s_cache / sizeof s_cache[0])) s_cache[s_ncache++] = (cache_t){ name, px, buf };
+    }
+    lv_obj_t *img = lv_image_create(parent);
+    if (buf) lv_image_set_src(img, buf);
+    lv_obj_set_size(img, px, px);
+    return img;
+}

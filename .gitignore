@@ -15,3 +15,6 @@ sdkconfig
 tools/.venv/
 design/fonts/build/
 probes/*.log
+sim/out/
+design/fonts/local/
+firmware/components/t5fonts/local/

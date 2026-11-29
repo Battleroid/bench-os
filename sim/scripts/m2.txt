@@ -1,0 +1,17 @@
+# M2 window manager walkthrough (screen pixels; 2x scale)
+shot m2-01-desktop
+open panels
+shot m2-02-panels
+tap 30 20
+shot m2-03-system-menu
+tap 700 650
+tap 170 20
+shot m2-04-file-menu
+tap 700 650
+tap 410 20
+shot m2-05-window-menu
+tap 700 650
+open about
+shot m2-06-about-front
+drag 400 130 600 400 16
+shot m2-07-dragged

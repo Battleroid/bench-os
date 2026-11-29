@@ -1,1 +1,1 @@
-idf_component_register(SRCS "compat.c" INCLUDE_DIRS "include" REQUIRES t5_core)
+idf_component_register(SRCS "compat.c" "rail.c" INCLUDE_DIRS "include" REQUIRES t5_core PRIV_REQUIRES t5_bsp t5_pins freertos)

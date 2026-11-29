@@ -9,6 +9,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 0.5.3
+  espressif/esp_codec_dev:
+    component_hash: df70f10af8d7b922add7b9d07372c9c97ab356e58d72b7a892050227c2d44348
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.5.11
   espressif/esp_lcd_ili9881c:
     component_hash: 0288df12755c95d406ccea245a427595f314df0b14a61846286d926ea6f3698e
     dependencies:
@@ -83,10 +93,11 @@ dependencies:
       type: service
     version: 9.6.0
 direct_dependencies:
+- espressif/esp_codec_dev
 - espressif/esp_lcd_ili9881c
 - espressif/esp_lcd_st7123
 - joltwallet/littlefs
 - lvgl/lvgl
-manifest_hash: ee64561eda3a69b5fb11642f03a9991ea3cf490dcfc7c4c3f6fcc931b5bd8aa9
+manifest_hash: 24336086414fdadd393cc5ff3a56892f3e66aceae4d4c09f0b3467e20d247005
 target: esp32p4
 version: 3.0.0

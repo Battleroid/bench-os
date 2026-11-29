@@ -1,0 +1,4 @@
+open about
+shot m2-about
+tap 30 20
+shot m2-sysmenu

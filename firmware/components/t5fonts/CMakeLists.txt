@@ -1,1 +1,9 @@
-idf_component_register(SRCS "t5f_archivo_600_28.c" "t5f_archivo_700_30.c" "t5f_archivo_500_24.c" "t5f_obel_400_20.c" "t5f_obel_400_24.c" "t5f_obel_500_40.c" "t5f_obel_500_60.c" INCLUDE_DIRS "include" REQUIRES lvgl__lvgl)
+# Desktop fonts baked by tools/bake_fonts.py. open/ holds the committed set (Archivo + Obel Mono,
+# OFL). If local/ exists (fonts you supplied in design/fonts/local/, never committed), it wins.
+if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/local/include/t5fonts.h)
+    set(T5F_DIR local)
+else()
+    set(T5F_DIR open)
+endif()
+file(GLOB T5F_SRCS ${CMAKE_CURRENT_LIST_DIR}/${T5F_DIR}/*.c)
+idf_component_register(SRCS ${T5F_SRCS} INCLUDE_DIRS "${T5F_DIR}/include" REQUIRES lvgl__lvgl)

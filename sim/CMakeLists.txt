@@ -1,0 +1,22 @@
+# Headless PC simulator for the Tab5 desktop: same t5desk sources as the firmware, LVGL
+# rendering into memory, scripted input, PNG screenshots. Build in WSL/Linux:
+#   cmake -S sim -B build-sim && cmake --build build-sim -j && build-sim/t5sim sim/scripts/m2.txt out/
+cmake_minimum_required(VERSION 3.16)
+project(t5sim C)
+set(CMAKE_C_STANDARD 11)
+set(FW ${CMAKE_CURRENT_LIST_DIR}/../firmware)
+set(LVGL ${FW}/managed_components/lvgl__lvgl)
+file(GLOB_RECURSE LVGL_SRC ${LVGL}/src/*.c)
+file(GLOB DESK_SRC ${FW}/components/t5desk/*.c ${FW}/components/t5desk/apps/*.c)
+if(EXISTS ${FW}/components/t5fonts/local/include/t5fonts.h)
+    set(T5F_DIR ${FW}/components/t5fonts/local)
+else()
+    set(T5F_DIR ${FW}/components/t5fonts/open)
+endif()
+file(GLOB FONT_SRC ${T5F_DIR}/*.c)
+file(GLOB SIM_SRC ${CMAKE_CURRENT_LIST_DIR}/*.c)
+add_executable(t5sim ${SIM_SRC} ${DESK_SRC} ${FONT_SRC} ${LVGL_SRC})
+target_include_directories(t5sim PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${LVGL} ${FW}/components/t5desk/include ${T5F_DIR}/include)
+target_compile_definitions(t5sim PRIVATE LV_CONF_INCLUDE_SIMPLE T5_SIM=1)
+target_compile_options(t5sim PRIVATE -O1 -w)
+target_link_libraries(t5sim m)
