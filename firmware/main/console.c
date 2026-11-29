@@ -171,6 +171,21 @@ static int cmd_stats(int argc, char **argv)
     return 0;
 }
 
+static int cmd_maps(int argc, char **argv)
+{
+    char err[96] = "";
+    if (argc >= 6) {
+        map_area_t a = map_area_around(atof(argv[1]), atof(argv[2]), atof(argv[3]), atoi(argv[4]), atoi(argv[5]));
+        if (!plat_maps_download(&a, 1, err, sizeof err)) printf("MAPS error: %s\n", err);
+    } else if (argc == 2 && !strcmp(argv[1], "stop")) plat_maps_cancel();
+    plat_map_status_t s;
+    plat_maps_status(&s);
+    printf("MAPS %s total=%lu done=%lu fetched=%lu skipped=%lu failed=%lu bytes=%llu err=\"%s\"\n", s.running ? "running" : s.finished ? "finished" : "idle",
+           (unsigned long)s.total, (unsigned long)s.done, (unsigned long)s.fetched, (unsigned long)s.skipped, (unsigned long)s.failed,
+           (unsigned long long)s.bytes, s.error);
+    return 0;
+}
+
 static int cmd_web(int argc, char **argv)
 {
     char err[96] = "";
@@ -622,6 +637,7 @@ void console_start(void)
     if (esp_console_new_repl_usb_serial_jtag(&dev, &cfg, &repl) != ESP_OK) { ESP_LOGE("console", "no REPL"); return; }
     const esp_console_cmd_t cmds[] = {
         { .command = "stats", .help = "frame rate and memory", .func = cmd_stats },
+        { .command = "maps", .help = "map download: maps LAT LON KM ZMIN ZMAX | maps stop | maps", .func = cmd_maps },
         { .command = "web", .help = "Web Sharing: web [start|stop]", .func = cmd_web },
         { .command = "frames", .help = "the last frames: render time and redrawn area", .func = cmd_frames },
         { .command = "windows", .help = "list the open windows", .func = cmd_windows },

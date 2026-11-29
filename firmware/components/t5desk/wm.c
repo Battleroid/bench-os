@@ -578,7 +578,7 @@ wm_win_t *wm_window(const wm_win_cfg_t *cfg)
     w->bclose = box_make(w->tb, BOX_CLOSE, on_close_box, w);
     w->bzoom = box_make(w->tb, BOX_ZOOM, on_zoom_box, w);
     w->bcoll = box_make(w->tb, BOX_COLLAPSE, on_coll_box, w);
-    if (cfg->tb_color) {                       /* a note: its own colour, plain, close and collapse only */
+    if (cfg->tb_color) {                       /* a note: its own color, plain, close and collapse only */
         lv_obj_set_style_bg_color(w->tb, lv_color_hex(cfg->tb_color), 0);
         lv_obj_set_style_bg_color(w->obj, lv_color_hex(cfg->tb_color), 0);
         lv_obj_add_flag(w->stripe_l, LV_OBJ_FLAG_HIDDEN);
@@ -713,8 +713,10 @@ void wm_fit_height(wm_win_t *w)
     uint32_t n = lv_obj_get_child_count(w->content);
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t *c = lv_obj_get_child(w->content, i);
-        bottom = LV_MAX(bottom, lv_obj_get_y(c) + lv_obj_get_height(c));
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) continue;
+        bottom = LV_MAX(bottom, lv_obj_get_y(c) + lv_obj_get_height(c) + lv_obj_get_style_margin_bottom(c, LV_PART_MAIN));
     }
+    bottom += lv_obj_get_style_pad_bottom(w->content, LV_PART_MAIN);   /* a flex column's padding is inside it */
     int cur = lv_obj_get_height(w->content);
     w->h += PX2PT(bottom - cur) + 2;
     /* stay on screen: move up first, then shrink */
@@ -1571,7 +1573,7 @@ static void pic_compose(lv_draw_buf_t *dst, const uint16_t *src, int sw, int sh,
 {
     int W = dst->header.w, H = dst->header.h;
     double fx0 = 0, fy0 = 0, fw = sw, fh = sh;               /* the part of the picture that's shown */
-    if (mode == 1) {                                          /* fill: cover the screen, centred, cropping the rest */
+    if (mode == 1) {                                          /* fill: cover the screen, centered, cropping the rest */
         double k = LV_MAX((double)W / sw, (double)H / sh);
         fw = W / k; fh = H / k; fx0 = (sw - fw) / 2; fy0 = (sh - fh) / 2;
     }

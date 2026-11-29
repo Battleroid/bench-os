@@ -1,5 +1,5 @@
-// Sticky Notes: small coloured notes that stay on the desktop. Each is its own window with a
-// Note menu (New Note, the colours, Delete Note); they're saved as you type, in /data/stickies, and
+// Sticky Notes: small colored notes that stay on the desktop. Each is its own window with a
+// Note menu (New Note, the colors, Delete Note); they're saved as you type, in /data/stickies, and
 // all come back when the app opens.
 #include <dirent.h>
 #include <stdio.h>
@@ -14,7 +14,7 @@
 #define MAXN 12
 #define DIR_DEV "/data/stickies"
 static const uint32_t COLORS[] = { 0xfff27a, 0xffc4dc, 0xbfe4ff, 0xc8f0b4, 0xe2cdf7, 0xf0f0f0 };
-static const char *const CNAMES[] = { "Yellow", "Pink", "Blue", "Green", "Purple", "Grey" };
+static const char *const CNAMES[] = { "Yellow", "Pink", "Blue", "Green", "Purple", "Gray" };
 
 typedef struct {
     wm_win_t *w;

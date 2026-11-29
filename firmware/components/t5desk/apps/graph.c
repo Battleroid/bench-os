@@ -121,7 +121,7 @@ static PSRAM_BSS struct {
     wm_win_t *w;
     lv_obj_t *plot, *fields[3], *msg;
     prog_t prog[3];
-    double cx, cy, span;                 /* centre, and the width shown */
+    double cx, cy, span;                 /* center, and the width shown */
 } G;
 
 static void recompile(void)

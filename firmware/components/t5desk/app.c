@@ -374,7 +374,7 @@ static void startup_show(void)
     SU.scr = lv_obj_create(lv_layer_sys());
     lv_obj_remove_style_all(SU.scr);
     lv_obj_set_size(SU.scr, LV_PCT(100), LV_PCT(100));
-    static const uint32_t WALL[] = { 0x34428e, 0x5d64b8, 0x55575e, 0x3d6f73 };     /* wm_set_wallpaper's colours */
+    static const uint32_t WALL[] = { 0x34428e, 0x5d64b8, 0x55575e, 0x3d6f73 };     /* wm_set_wallpaper's colors */
     lv_obj_set_style_bg_color(SU.scr, lv_color_hex(WALL[LV_CLAMP(0, plat_setting_get("wall", 0), 3)]), 0);
     lv_obj_set_style_bg_opa(SU.scr, LV_OPA_COVER, 0);
     lv_obj_add_flag(SU.scr, LV_OBJ_FLAG_CLICKABLE);

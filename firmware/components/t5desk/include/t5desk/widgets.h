@@ -6,7 +6,7 @@
 #include "lvgl.h"
 #include "t5desk/wm.h"
 
-/* Small glyphs drawn in the object's text colour (so a highlighted row can recolour them). */
+/* Small glyphs drawn in the object's text color (so a highlighted row can recolor them). */
 enum { UI_GLYPH_CHECK, UI_GLYPH_DASH, UI_GLYPH_RIGHT, UI_GLYPH_UPDOWN, UI_GLYPH_UP, UI_GLYPH_DOWN, UI_GLYPH_LEFT,
        UI_GLYPH_DISCLOSE_R, UI_GLYPH_DISCLOSE_D, UI_GLYPH_GRIP_V };
 lv_obj_t *ui_glyph(lv_obj_t *parent, int kind, int w_pt, int h_pt);
@@ -23,7 +23,7 @@ int ui_radios_get(lv_obj_t *group);
 void ui_radios_set(lv_obj_t *group, int sel);
 
 /* Pop-up menu button: the current item and a double triangle; opens with the current item
- * over the button. Items may carry icons (wm_item_t.icon) or colour swatches. The item
+ * over the button. Items may carry icons (wm_item_t.icon) or color swatches. The item
  * array is copied. */
 lv_obj_t *ui_popup(lv_obj_t *parent, const wm_item_t *items, int n, int sel, int min_w_pt, lv_event_cb_t cb, void *arg);
 int ui_popup_get(lv_obj_t *p);

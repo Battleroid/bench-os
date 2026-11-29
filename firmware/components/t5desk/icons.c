@@ -133,7 +133,7 @@ static const op_t IC_AIR[] = { C(11, 19, 6, 0xd8e6ff, 0), C(18, 14, 7, 0xd8e6ff,
     C(11, 19, 5, 0xd8e6ff, NONE), C(18, 14, 6, 0xd8e6ff, NONE), C(24, 19, 4, 0xd8e6ff, NONE), L(8, 25, 25, 25, 0, 10),
     C(6, 9, 1, 0x0b7a5c, NONE), C(11, 6, 1, 0x0b7a5c, NONE), C(27, 9, 1, 0x0b7a5c, NONE), END };
 
-/* games (optional apps use it): a grey gamepad with a cross and two buttons */
+/* games (optional apps use it): a gray gamepad with a cross and two buttons */
 static const op_t IC_GAME[] = { C(9, 18, 6, 0xc4c4c4, 0), C(23, 18, 6, 0xc4c4c4, 0), R(9, 12, 14, 12, 0xc4c4c4, NONE),
     L(9, 12, 23, 12, 0, 10), C(9, 18, 5, 0xc4c4c4, NONE), C(23, 18, 5, 0xc4c4c4, NONE),
     R(7, 16, 6, 2, 0x3a3a3a, NONE), R(9, 14, 2, 6, 0x3a3a3a, NONE), C(21, 19, 1, 0xc42d16, NONE), C(25, 16, 1, 0x1f3fd6, NONE), END };

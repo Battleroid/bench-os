@@ -246,7 +246,7 @@ void plat_usage(plat_usage_t *u)      /* steady made-up numbers shaped like the 
 /* Wi-Fi: three made-up networks. "Bench Lab" takes the test password "bench-test"; joins take
  * about a second of sim time, a scan about two. */
 static const plat_wifi_ap_t SIM_APS[] = {
-    { "Bench Lab", -42, true, false }, { "Workshop Guest", -61, false, false }, { "Neighbours 5G", -83, true, false },
+    { "Bench Lab", -42, true, false }, { "Workshop Guest", -61, false, false }, { "Neighbors 5G", -83, true, false },
 };
 static struct {
     bool on, scanned, saved_lab;
@@ -420,7 +420,7 @@ void sim_sensors_start(void)
     s_ch_eco2 = tsdb_channel("ens161.eco2", "eCO2", "ppm", "ENS161 @ 0x53", 0);
     s_ch_tmax = tsdb_channel("mlx90640.max", "Hottest spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
     s_ch_tmin = tsdb_channel("mlx90640.min", "Coldest spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
-    s_ch_tmid = tsdb_channel("mlx90640.mid", "Centre spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
+    s_ch_tmid = tsdb_channel("mlx90640.mid", "Center spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
     /* the Tab5's own sensors (onboard.c on the device) */
     static const char *const OB[][4] = {
         { "imu.ay", "Accel Y", "g", "3" }, { "imu.az", "Accel Z", "g", "3" },
@@ -448,3 +448,26 @@ bool plat_web_start(bool files, bool metrics, char *err, size_t n)
 }
 void plat_web_stop(void) { s_web.running = false; }
 void plat_web_status(plat_web_status_t *s) { *s = s_web; if (!s->running) s->ip[0] = 0; s->requests = s_web.running ? 3 : 0; }
+
+/* Map downloads: the simulator only pretends, a few tiles a step */
+static plat_map_status_t s_maps;
+bool plat_maps_download(const map_area_t *areas, int n, char *err, size_t en)
+{
+    (void)err; (void)en;
+    memset(&s_maps, 0, sizeof s_maps);
+    for (int i = 0; i < n; i++) s_maps.total += map_area_tiles(&areas[i]);
+    s_maps.running = true;
+    return true;
+}
+void plat_maps_cancel(void) { if (s_maps.running) { s_maps.running = false; s_maps.finished = s_maps.canceled = true; } }
+void plat_maps_status(plat_map_status_t *s)
+{
+    if (s_maps.running) {
+        uint32_t k = s_maps.total / 20 + 1;
+        s_maps.done = s_maps.done + k > s_maps.total ? s_maps.total : s_maps.done + k;
+        s_maps.fetched = s_maps.done;
+        s_maps.bytes = (uint64_t)s_maps.fetched * MAPS_TILE_KB * 1024;
+        if (s_maps.done >= s_maps.total) { s_maps.running = false; s_maps.finished = true; }
+    }
+    *s = s_maps;
+}

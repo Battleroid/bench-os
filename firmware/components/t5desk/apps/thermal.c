@@ -1,5 +1,5 @@
-// Thermal Camera: the backpack's MLX90640 (32 x 24) as a false-colour picture, smoothed up to
-// window size. Hottest, coldest and centre readings, a spot you place with a tap, a colour scale,
+// Thermal Camera: the backpack's MLX90640 (32 x 24) as a false-color picture, smoothed up to
+// window size. Hottest, coldest and center readings, a spot you place with a tap, a color scale,
 // three palettes, automatic or fixed range, freeze, mirror and upside-down, and snapshots (a
 // BMP of the picture and a CSV of the temperatures) to the card's Thermal folder.
 #include <math.h>
@@ -21,7 +21,7 @@
 #define MAXW 1024                       /* the picture's width in pixels, at most (512 at 2x) */
 
 enum { PAL_IRON, PAL_RAINBOW, PAL_GREY, PAL_N };
-static const char *const PAL_NAMES[PAL_N] = { "Iron", "Rainbow", "Grey" };
+static const char *const PAL_NAMES[PAL_N] = { "Iron", "Rainbow", "Gray" };
 static const uint32_t PAL_STOPS[PAL_N][8] = {
     { 0x000000, 0x20005a, 0x6a0096, 0xb4146e, 0xe6461e, 0xfa9600, 0xffdc3c, 0xffffff },
     { 0x14005a, 0x0028d2, 0x00a0e6, 0x00c864, 0x8cdc00, 0xffd200, 0xff6400, 0xd20000 },
@@ -76,7 +76,7 @@ static void build_lut(void)
 }
 static void fmt_t(char *b, size_t n, float v) { snprintf(b, n, "%.1f \xc2\xb0""C", v); }
 
-/* the colour scale under the picture, and its end labels */
+/* the color scale under the picture, and its end labels */
 static void paint_scale(void)
 {
     if (!T.sbuf) return;
@@ -97,7 +97,7 @@ static void paint_scale(void)
 }
 
 /* The picture in palette steps (s_g), over the range shown. While a GIF records, the range
- * holds still so its colours keep one meaning from frame to frame. */
+ * holds still so its colors keep one meaning from frame to frame. */
 static void normalize(void)
 {
     float mn = 1e9f, mx = -1e9f;
@@ -121,13 +121,13 @@ static void normalize(void)
 /* Bilinear from 32 x 24 up to W x H, separable: first stretch each of the 24 sensor rows across
  * the width (8.8 fixed point), then each output row is one blend of two stretched rows, about a
  * third of the work of blending four pixels for every output pixel. Out to palette indices
- * (idx, a GIF frame) or to screen colours (rgb, with its stride in bytes). */
+ * (idx, a GIF frame) or to screen colors (rgb, with its stride in bytes). */
 static void stretch(int W, int H, uint8_t *idx, uint8_t *rgb, int stride)
 {
     static PSRAM_BSS uint16_t hrow[TH][MAXW];
     if (W > MAXW) W = MAXW;
     for (int x = 0; x < W; x++) {
-        int s = ((2 * x + 1) * TW * 256 / W - 256) / 2;        /* source x in 1/256ths, pixel centres */
+        int s = ((2 * x + 1) * TW * 256 / W - 256) / 2;        /* source x in 1/256ths, pixel centers */
         if (s < 0) s = 0;
         if (s > (TW - 1) * 256) s = (TW - 1) * 256;
         int i = s >> 8, f = s & 255;
@@ -166,7 +166,7 @@ static void place_marks(void)
     lv_obj_remove_flag(T.spot_mark, LV_OBJ_FLAG_HIDDEN);
 }
 
-/* the hottest and coldest pixels' rings, at that pixel's centre (-1 hides) */
+/* the hottest and coldest pixels' rings, at that pixel's center (-1 hides) */
 static void mark_at(lv_obj_t *m, int i)
 {
     if (!m) return;
@@ -557,16 +557,16 @@ static void thermal_open(const char *arg)
     reading(g, "Coldest", &T.v_min);
     lv_obj_set_style_text_color(T.v_max, lv_color_hex(C_DOWN), 0);   /* match their rings on the picture */
     lv_obj_set_style_text_color(T.v_min, lv_color_hex(C_S1), 0);
-    reading(g, "Centre", &T.v_mid);
+    reading(g, "Center", &T.v_mid);
     reading(g, "Spot", &T.v_spot);
     lv_obj_set_style_min_height(T.v_spot, lv_font_get_line_height(ui_font(T5F_VALUE)), 0);   /* hint or value: same height */
     wm_item_t pi[PAL_N], ri[RNG_N];
     for (int i = 0; i < PAL_N; i++) pi[i] = (wm_item_t){ .label = PAL_NAMES[i] };
     for (int i = 0; i < RNG_N; i++) ri[i] = (wm_item_t){ .label = RNG_NAMES[i] };
     lv_obj_t *pp = ui_popup(right, pi, PAL_N, T.pal, 140, on_pal, NULL);
-    wm_help(pp, "Colours", "Iron and Rainbow make small differences easy to see; Grey is plain.");
+    wm_help(pp, "Colors", "Iron and Rainbow make small differences easy to see; Gray is plain.");
     lv_obj_t *rp = ui_popup(right, ri, RNG_N, T.rng, 140, on_rng, NULL);
-    wm_help(rp, "Range", "Automatic stretches the colours over what's in view; a fixed range keeps them comparable.");
+    wm_help(rp, "Range", "Automatic stretches the colors over what's in view; a fixed range keeps them comparable.");
     wm_item_t hi_[6];
     static const char *const HZ_NAMES[6] = { "1 Hz", "2 Hz", "4 Hz", "8 Hz", "16 Hz", "32 Hz" };
     int hsel = 2;

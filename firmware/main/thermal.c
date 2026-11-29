@@ -2,7 +2,7 @@
 // Melexis's own driver does the calibration (components/mlx90640); this file is the I2C layer it
 // asks for, plus a task that reads each subpage (chess pattern, 4 Hz), turns it into temperatures
 // and publishes the whole picture to the UI after every subpage. tsdb gets the hottest, coldest
-// and centre spots.
+// and center spots.
 #include <math.h>
 #include <string.h>
 #include "driver/i2c_master.h"
@@ -106,7 +106,7 @@ static bool cam_setup(void)
     s_rate_now = 0;                                           /* the loop sets the rate it's asked for */
     s_ch_max = tsdb_channel("mlx90640.max", "Hottest spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
     s_ch_min = tsdb_channel("mlx90640.min", "Coldest spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
-    s_ch_mid = tsdb_channel("mlx90640.mid", "Centre spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
+    s_ch_mid = tsdb_channel("mlx90640.mid", "Center spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
     ESP_LOGI(TAG, "MLX90640 id %04X%04X%04X", id[0], id[1], id[2]);
     return true;
 }

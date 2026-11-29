@@ -1,0 +1,16 @@
+# Download Maps from the Mesh app's Map menu: the estimate, then a (pretend) download
+wait 1800
+open mesh
+wait 600
+shot g01-mesh
+tap 453 198
+wait 800
+tap 100 18
+wait 300
+shot g02-menu
+tap 160 62
+wait 600
+shot g03-around
+tap 150 225
+wait 300
+shot g04-us

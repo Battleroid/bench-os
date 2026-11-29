@@ -67,6 +67,13 @@ typedef struct { bool running, files, metrics; uint32_t requests; char ip[16]; }
 bool plat_web_start(bool files, bool metrics, char *err, size_t n);
 void plat_web_stop(void);
 void plat_web_status(plat_web_status_t *s);
+/* Map downloads (maps_plat.c): USGS Topo tiles for some areas (t5desk/maptile.h) onto the card, on
+ * a task of its own. False with err when not on Wi-Fi, no card, or too many tiles. */
+#include "t5desk/maptile.h"
+typedef struct { bool running, finished, canceled; uint32_t total, done, fetched, skipped, failed; uint64_t bytes; char error[80]; } plat_map_status_t;
+bool plat_maps_download(const map_area_t *areas, int n, char *err, size_t en);
+void plat_maps_cancel(void);
+void plat_maps_status(plat_map_status_t *s);
 void plat_wifi_enable(bool on);
 void plat_wifi_scan(void);
 bool plat_wifi_scanning(void);

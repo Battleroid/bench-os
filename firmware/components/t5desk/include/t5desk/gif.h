@@ -1,5 +1,5 @@
 #pragma once
-/* A streaming animated-GIF writer (GIF89a, one 256-colour palette, looping). */
+/* A streaming animated-GIF writer (GIF89a, one 256-color palette, looping). */
 #include <stdbool.h>
 #include <stdint.h>
 

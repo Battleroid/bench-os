@@ -1,7 +1,7 @@
 // Menus: the menubar (system menu, the active window's menus, Window, Help, and the
 // Application menu on the right), pop-up and contextual menus, and balloon help.
 // Menus are sticky (tap a title, tap an item) and also press-slide-release; items can carry
-// icons, check marks, colour swatches, shortcuts and one level of submenus. Portable.
+// icons, check marks, color swatches, shortcuts and one level of submenus. Portable.
 #include <stdio.h>
 #include <string.h>
 #include "t5desk/app.h"
@@ -44,7 +44,7 @@ static lv_timer_t *s_idle;
 static lv_obj_t *s_menubar, *s_menus_row, *s_clock, *s_lockbadge, *s_app_title, *s_app_icon, *s_app_label;
 static bool s_balloons;
 
-static void menus_close(bool cancelled);
+static void menus_close(bool canceled);
 
 /* ---- system menu contents (set by the desktop) ----------------------------------------- */
 #define MAX_SYS 24
@@ -279,7 +279,7 @@ static void activate(int d, int i)
     if (it.fn) { s_pending.fn = it.fn; s_pending.arg = it.arg; lv_async_call(run_pending, NULL); }
 }
 
-static void menus_close(bool cancelled)
+static void menus_close(bool canceled)
 {
     void (*pick)(int, void *) = s_pick;
     void *pa = s_pick_arg;
@@ -297,7 +297,7 @@ static void menus_close(bool cancelled)
         }
         s_title = NULL;
     }
-    if (cancelled && pick) pick(-1, pa);
+    if (canceled && pick) pick(-1, pa);
 }
 void wm_menu_close(void) { menus_close(true); }
 bool wm_menu_open(void) { return s_blocker != NULL; }

@@ -147,7 +147,7 @@ static void air_open(const char *arg)
     lv_label_set_long_mode(AQ.detail, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(AQ.detail, LV_PCT(100));
 
-    /* CO2 over time: measured (SCD30) and estimated (ENS16x, dashed grey) */
+    /* CO2 over time: measured (SCD30) and estimated (ENS16x, dashed gray) */
     pc_cfg_t lc = { .type = PC_LINE, .ns = 2, .window_s = SPANS[AQ.span] };
     snprintf(lc.ch[0], sizeof lc.ch[0], "scd30.co2");
     snprintf(lc.ch[1], sizeof lc.ch[1], "%s.eco2", AQ.ens);

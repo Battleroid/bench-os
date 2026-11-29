@@ -113,7 +113,7 @@ static void button_event(lv_event_t *e)
     bool pressed = lv_obj_has_state(b, LV_STATE_PRESSED), dis = lv_obj_has_state(b, LV_STATE_DISABLED);
     lv_draw_rect_dsc_t d;
     lv_draw_rect_dsc_init(&d);
-    if (c == LV_EVENT_DRAW_MAIN_BEGIN) {        /* states don't reach the label: colour it here */
+    if (c == LV_EVENT_DRAW_MAIN_BEGIN) {        /* states don't reach the label: color it here */
         lv_obj_t *lab = lv_obj_get_child(b, 0);
         uint32_t want = dis ? C_DIM : pressed ? C_HI : C_INK;
         if (lab && lv_color_to_u32(lv_obj_get_style_text_color(lab, 0)) != (0xff000000u | want))

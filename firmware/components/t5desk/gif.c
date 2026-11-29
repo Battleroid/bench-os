@@ -1,4 +1,4 @@
-// A small streaming GIF89a writer: one global 256-colour palette, frames of palette indices,
+// A small streaming GIF89a writer: one global 256-color palette, frames of palette indices,
 // LZW-compressed (codes up to 12 bits, a clear code when the table fills), looping forever.
 // Written from the GIF89a specification; frames go straight to the file as they come.
 #include <stdio.h>
@@ -53,7 +53,7 @@ gif_t *gif_open(const char *real_path, int w, int h, const uint8_t rgb[256][3])
     g->w = w; g->h = h;
     put(g, "GIF89a", 6);
     put16(g, w); put16(g, h);
-    uint8_t lsd[3] = { 0xF7, 0, 0 };              /* global table, 8 bits a colour, 256 entries */
+    uint8_t lsd[3] = { 0xF7, 0, 0 };              /* global table, 8 bits a color, 256 entries */
     put(g, lsd, 3);
     put(g, rgb, 256 * 3);
     static const uint8_t loop[] = { 0x21, 0xFF, 11, 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0', 3, 1, 0, 0, 0 };

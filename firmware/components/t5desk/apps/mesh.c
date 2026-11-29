@@ -20,6 +20,9 @@ static PSRAM_BSS struct {
     wm_win_t *w;
     lv_obj_t *status, *count, *chan, *msgs, *field, *send, *nodes, *map;
     lv_timer_t *tick;
+    wm_item_t items[2];
+    wm_menu_t menu;
+    bool dl_running;
     uint32_t ver;
     int channel, nmsgs_shown, nnodes_shown;
     int chan_idx[MESH_MAX_CHANNELS], nchan;
@@ -205,9 +208,9 @@ static void paint_nodes(const mesh_t *m)
 #define MAP_STYLE "/sd/maps/usgs-topo"
 typedef struct { int z, x, y; lv_draw_buf_t *buf; uint32_t used; bool missing; } tile_t;
 static PSRAM_BSS struct {
-    double cx, cy;                 /* view centre, in world pixels at zoom z */
+    double cx, cy;                 /* view center, in world pixels at zoom z */
     int z, zmin, zmax;             /* zmax 0: no tiles on the card */
-    bool placed;                   /* centred on the nodes yet */
+    bool placed;                   /* centered on the nodes yet */
     tile_t t[TCACHE];
     uint32_t clock;
     int want[16][3], nwant;
@@ -427,7 +430,7 @@ static void map_draw(lv_event_t *e)
                 }
             }
     }
-    /* metres per pixel here, for the scale bar and the rings */
+    /* meters per pixel here, for the scale bar and the rings */
     double lat = px_lat(MP.cy, MP.z), mpp = 156543.03392 * cos(lat * M_PI / 180) / (double)(1u << MP.z);
     if (!any_tile) {                                              /* no map: a light grid */
         lv_draw_line_dsc_t ln;
@@ -468,9 +471,9 @@ static void map_draw(lv_event_t *e)
     }
     /* scale bar: the largest tidy distance under 120 pt */
     static const double NICE[] = { 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000 };
-    double metres = NICE[0];
-    for (size_t k = 0; k < sizeof NICE / sizeof NICE[0]; k++) if (NICE[k] / mpp <= PT(120)) metres = NICE[k];
-    int bw = (int)lround(metres / mpp), bx = a.x1 + PT(10), by = a.y2 - PT(12);
+    double meters = NICE[0];
+    for (size_t k = 0; k < sizeof NICE / sizeof NICE[0]; k++) if (NICE[k] / mpp <= PT(120)) meters = NICE[k];
+    int bw = (int)lround(meters / mpp), bx = a.x1 + PT(10), by = a.y2 - PT(12);
     lv_draw_rect_dsc_t sb;
     lv_draw_rect_dsc_init(&sb);
     sb.bg_color = lv_color_hex(0xffffff);
@@ -482,7 +485,7 @@ static void map_draw(lv_event_t *e)
     lv_area_t bar = { bx, by, bx + bw, by + LV_MAX(1, PT(2)) };
     lv_draw_rect(l, &sb, &bar);
     char s[24];
-    if (metres < 1000) snprintf(s, sizeof s, "%d m", (int)metres); else snprintf(s, sizeof s, "%d km", (int)(metres / 1000));
+    if (meters < 1000) snprintf(s, sizeof s, "%d m", (int)meters); else snprintf(s, sizeof s, "%d km", (int)(meters / 1000));
     draw_text(l, s, T5F_META, C_INK, bx, by - PT(15), bx + PT(120), by, LV_TEXT_ALIGN_LEFT);
     if (any_tile && MP.credit[0]) {
         int cw = text_w(MP.credit, T5F_META);
@@ -494,7 +497,7 @@ static void map_draw(lv_event_t *e)
         lv_draw_rect(l, &cb, &ca);
         draw_text(l, MP.credit, T5F_META, C_INK2, ca.x1 + PT(4), ca.y1 + PT(1), ca.x2, ca.y2, LV_TEXT_ALIGN_LEFT);
     } else if (!MP.zmax) {
-        draw_text(l, "No map tiles on the microSD card", T5F_META, C_INK2, a.x1, a.y2 - PT(15), a.x2 - PT(8), a.y2, LV_TEXT_ALIGN_RIGHT);
+        draw_text(l, "No map tiles on the card: Map > Download Maps", T5F_META, C_INK2, a.x1, a.y2 - PT(15), a.x2 - PT(8), a.y2, LV_TEXT_ALIGN_RIGHT);
     }
     mesh_unlock();
 }
@@ -543,9 +546,28 @@ static void paint(void)
     mesh_unlock();
     lv_obj_invalidate(G.map);
 }
+void mapdl_open(double lat, double lon, bool have_centre);   /* apps/mapdl.c */
+static void act_download(void *arg)
+{
+    (void)arg;
+    int z = MP.z > 0 ? MP.z : 1;
+    double lat = px_lat(MP.cy, z), lon = MP.cx / world(z) * 360.0 - 180.0;
+    mapdl_open(lat, lon, MP.placed || MP.cx != 0 || MP.cy != 0);
+}
 static void tick(lv_timer_t *t)
 {
     (void)t;
+    /* a map download: new tiles show up as they arrive (every few seconds) and when it's done */
+    plat_map_status_t ms;
+    plat_maps_status(&ms);
+    static uint32_t probe_ms;
+    if ((ms.running && plat_ms() - probe_ms > 5000) || (G.dl_running && !ms.running)) {
+        probe_ms = plat_ms();
+        map_probe_zooms();
+        tiles_free();
+        lv_obj_invalidate(G.map);
+    }
+    G.dl_running = ms.running;
     uint32_t v = mesh_version();
     static uint32_t last_min;
     uint32_t min = plat_unix_time() / 60;                  /* "5 min ago" ages */
@@ -559,7 +581,10 @@ static void mesh_open(const char *arg)
     (void)arg;
     if (G.w) { wm_focus(G.w); return; }
     mesh_start();
-    wm_win_cfg_t c = { .title = "Mesh", .x = -1, .w = 600, .h = 380, .resizable = true, .app_name = "Mesh", .on_close = closed };
+    G.items[0] = (wm_item_t){ .label = "Download Maps...", .fn = act_download };
+    G.menu = (wm_menu_t){ "Map", G.items, 1 };
+    wm_win_cfg_t c = { .title = "Mesh", .x = -1, .w = 600, .h = 380, .resizable = true, .app_name = "Mesh", .on_close = closed,
+                       .menus = &G.menu, .menu_count = 1 };
     G.w = wm_window(&c);
     lv_obj_t *col = lv_obj_create(wm_content(G.w));
     lv_obj_remove_style_all(col);

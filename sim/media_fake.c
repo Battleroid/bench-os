@@ -1,5 +1,5 @@
 // The simulator's media (plat.h): no sound card, so playback is a clock that runs at the file's
-// pace (WAV durations are read from the header; MP3s pretend to be 3 minutes), a movie is a grey
+// pace (WAV durations are read from the header; MP3s pretend to be 3 minutes), a movie is a gray
 // rectangle with a frame counter, and recording writes a real WAV of a quiet test tone.
 #include <math.h>
 #include <stdio.h>
