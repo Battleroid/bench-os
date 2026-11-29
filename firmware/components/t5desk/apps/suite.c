@@ -14,6 +14,7 @@ void app_thermal_register(void);
 void app_air_register(void);
 void app_motion_register(void);
 void app_meter_register(void);
+void app_web_register(void);
 
 void app_suite_register(void)
 {
@@ -30,4 +31,5 @@ void app_suite_register(void)
     app_air_register();
     app_motion_register();
     app_meter_register();
+    app_web_register();
 }

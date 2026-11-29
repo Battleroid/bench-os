@@ -21,11 +21,16 @@ typedef struct {
     bool cross;
     int cross_x;          /* px within the plot */
     uint32_t drawn_ms;    /* last timed repaint */
+    lv_obj_t *canvas;     /* the chart's picture: drawn when its data or settings change, shown as is otherwise */
+    lv_draw_buf_t *cbuf;
+    bool dirty;
+    uint32_t link_gen;
 } pc_t;
 
 static PSRAM_BSS tsdb_pt_t s_pts[MAXPTS];
 static uint32_t s_link_t[8];
 static bool s_link_on[8];
+static uint32_t s_link_gen[8];          /* a linked crosshair moved: the group's other charts redraw */
 
 static void fmt_val(char *b, size_t n, float v, int dec, const char *unit)
 {
@@ -417,25 +422,46 @@ static void draw_stat(pc_t *p, lv_layer_t *layer, lv_area_t *a)
 }
 
 /* ---- widget plumbing -------------------------------------------------------------------------- */
-static void plot_draw(lv_event_t *e)
+static void plot_draw(pc_t *p, lv_layer_t *layer, lv_area_t *a)
 {
-    pc_t *p = lv_event_get_user_data(e);
-    lv_layer_t *layer = lv_event_get_layer(e);
-    lv_area_t a;
-    lv_obj_get_content_coords(p->plot, &a);
     if (!p->cfg.ns || !p->cfg.ch[0][0]) {
-        text(layer, "No channel chosen. Use Pane > Configure.", (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2 - PT(6), T5F_LABEL, C_INK2,
-             LV_TEXT_ALIGN_CENTER, a.x2 - a.x1);
+        text(layer, "No channel chosen. Use Pane > Configure.", (a->x1 + a->x2) / 2, (a->y1 + a->y2) / 2 - PT(6), T5F_LABEL, C_INK2,
+             LV_TEXT_ALIGN_CENTER, a->x2 - a->x1);
         return;
     }
     switch (p->cfg.type) {
-    case PC_LINE: draw_line(p, layer, &a); break;
-    case PC_BAR: draw_bars(p, layer, &a); break;
-    case PC_HIST: draw_hist(p, layer, &a); break;
-    case PC_GAUGE: draw_gauge(p, layer, &a); break;
-    case PC_STAT: draw_stat(p, layer, &a); break;
+    case PC_LINE: draw_line(p, layer, a); break;
+    case PC_BAR: draw_bars(p, layer, a); break;
+    case PC_HIST: draw_hist(p, layer, a); break;
+    case PC_GAUGE: draw_gauge(p, layer, a); break;
+    case PC_STAT: draw_stat(p, layer, a); break;
     default: break;
     }
+}
+/* Draw the chart into its canvas. Everything else (a window dragged over it, moved, uncovered)
+ * just shows that picture again: a chart used to redraw every line for each of those, which made
+ * a window full of charts slow to drag. */
+static void render(pc_t *p)
+{
+    int w = lv_obj_get_content_width(p->plot), h = lv_obj_get_content_height(p->plot);
+    if (w < 4 || h < 4) return;
+    if (!p->cbuf || (int)p->cbuf->header.w != w || (int)p->cbuf->header.h != h) {
+        /* the new buffer in place before the old one goes: the canvas looks at its old source */
+        lv_draw_buf_t *nb = lv_draw_buf_create((uint32_t)w, (uint32_t)h, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
+        if (!nb) return;
+        lv_canvas_set_draw_buf(p->canvas, nb);
+        if (p->cbuf) lv_draw_buf_destroy(p->cbuf);
+        p->cbuf = nb;
+    }
+    lv_canvas_fill_bg(p->canvas, lv_color_hex(C_WELL), LV_OPA_COVER);
+    lv_layer_t layer;
+    lv_canvas_init_layer(p->canvas, &layer);
+    lv_area_t a = { 0, 0, w - 1, h - 1 };
+    plot_draw(p, &layer, &a);
+    lv_canvas_finish_layer(p->canvas, &layer);
+    p->dirty = false;
+    p->link_gen = p->link ? s_link_gen[p->link] : 0;
+    p->drawn_ms = plat_ms();
 }
 
 static void eyebrow_update(pc_t *p)
@@ -466,9 +492,9 @@ static void tick(lv_timer_t *t)
     int px = LV_MAX(50, lv_obj_get_content_width(p->plot));
     uint32_t every = LV_CLAMP(450, p->cfg.window_s * 1000 / (uint32_t)px, 5000), now = plat_ms();
     if (p->cfg.type == PC_STAT || p->cfg.type == PC_GAUGE) every = 450;           /* a live number: keep it current */
-    if (!p->cross && (uint32_t)(now - p->drawn_ms) < every) return;
-    p->drawn_ms = now;
-    lv_obj_invalidate(p->plot);
+    bool linked = p->link && p->link_gen != s_link_gen[p->link];
+    if (!p->dirty && !linked && (uint32_t)(now - p->drawn_ms) < every) return;
+    render(p);
     static uint32_t n;
     if (++n % 8 == 0) eyebrow_update(p);
 }
@@ -485,18 +511,26 @@ static void on_touch(lv_event_t *e)
         lv_obj_get_content_coords(p->plot, &a);
         p->cross = true;
         p->cross_x = pt.x - a.x1;
-        lv_obj_invalidate(p->plot);
+        render(p);
+        if (p->link) s_link_gen[p->link]++;
     } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
         p->cross = false;
-        if (p->link) s_link_on[p->link] = false;
-        lv_obj_invalidate(p->plot);
+        if (p->link) { s_link_on[p->link] = false; s_link_gen[p->link]++; }
+        render(p);
+    } else if (c == LV_EVENT_SIZE_CHANGED) {
+        p->dirty = true;                     /* a new size: draw it again at the next tick */
     }
 }
 
+static void free_cbuf(void *b) { lv_draw_buf_destroy(b); }
 static void on_delete(lv_event_t *e)
 {
     pc_t *p = lv_event_get_user_data(e);
     lv_timer_delete(p->timer);
+    /* after the canvas is gone (its destructor still reads the buffer's header) */
+    /* the children go after this: their events (a bubbled delete) mustn't reach a freed p */
+    lv_obj_remove_event_cb_with_user_data(p->plot, on_touch, p);
+    if (p->cbuf) lv_async_call(free_cbuf, p->cbuf);
     lv_free(p);
 }
 
@@ -524,11 +558,14 @@ lv_obj_t *pchart_create(lv_obj_t *parent, const pc_cfg_t *cfg)
     lv_obj_remove_flag(p->plot, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(p->plot, LV_OBJ_FLAG_CLICKABLE);
     ui_bevel(p->plot, true);
-    lv_obj_add_event_cb(p->plot, plot_draw, LV_EVENT_DRAW_MAIN_END, p);
+    p->canvas = lv_canvas_create(p->plot);
+    lv_obj_remove_flag(p->canvas, LV_OBJ_FLAG_CLICKABLE);    /* touches go to the plot */
+    lv_obj_add_flag(p->canvas, LV_OBJ_FLAG_EVENT_BUBBLE);
+    p->dirty = true;
     lv_obj_add_event_cb(p->plot, on_touch, LV_EVENT_ALL, p);
     lv_obj_add_event_cb(p->box, on_delete, LV_EVENT_DELETE, p);
     lv_obj_set_user_data(p->box, p);
-    p->timer = lv_timer_create(tick, 500, p);
+    p->timer = lv_timer_create(tick, 100, p);              /* cheap when nothing's due */
     eyebrow_update(p);
     return p->box;
 }
@@ -539,7 +576,8 @@ void pchart_set_cfg(lv_obj_t *chart, const pc_cfg_t *cfg)
     p->cfg = *cfg;
     if (!p->cfg.window_s) p->cfg.window_s = 600;
     eyebrow_update(p);
-    lv_obj_invalidate(p->plot);
+    p->dirty = true;
+    if (lv_obj_is_visible(p->plot)) render(p);
 }
 
 const pc_cfg_t *pchart_cfg(lv_obj_t *chart) { return &((pc_t *)lv_obj_get_user_data(chart))->cfg; }

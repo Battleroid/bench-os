@@ -1,0 +1,26 @@
+# Desktop icons: the Applications folder's selection, Add to Desktop, dragging icons, the Trash
+rm /data/desktop.txt
+wait 2000
+dtap 1200 300
+wait 500
+shot d01-apps
+tap 368 230
+wait 300
+shot d02-selected
+press 368 230
+wait 800
+release
+wait 200
+shot d03-menu
+tap 508 317
+wait 300
+key w ctrl
+wait 300
+shot d04-added
+drag 1200 530 900 200 16
+wait 300
+shot d05-moved
+drag 900 200 1200 640 16
+wait 300
+shot d06-trashed
+rm /data/desktop.txt

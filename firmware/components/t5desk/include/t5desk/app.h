@@ -2,6 +2,7 @@
 #define BENCH_VERSION "0.8.0"
 /* Built-in apps and the desktop entry point. Lua apps (M5) register through the same table. */
 #include <stdbool.h>
+#include <stddef.h>
 
 typedef struct {
     const char *id;          /* "panels" */
@@ -9,6 +10,7 @@ typedef struct {
     const char *icon;        /* wm_icon name */
     void (*open)(const char *arg);
     unsigned char place;     /* APP_HIDDEN, APP_APPLICATION (the Applications submenu and window), APP_ACCESSORY (the system menu itself) */
+    size_t (*mem)(void);     /* optional: memory it holds outside its windows (buffers, a game's heap), for About */
 } app_t;
 enum { APP_HIDDEN = 0, APP_APPLICATION = 1, APP_ACCESSORY = 2 };
 

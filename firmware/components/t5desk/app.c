@@ -143,15 +143,63 @@ static void build_system_menu(void)
     wm_set_system_menu(it, n);
 }
 
-/* The Applications window: a launcher of big buttons, one per application (Mac OS 9's Launcher). */
+/* The Applications window: a folder of the applications' icons. As on the desktop, a tap selects
+ * one (dark icon, inverted name), a double tap opens it, and a long press offers Open and Add to (or
+ * Remove from) Desktop. */
 static wm_win_t *s_launcher;
-static void launcher_closed(wm_win_t *w) { (void)w; s_launcher = NULL; }
-static void launch_tile(lv_event_t *e) { app_open((const char *)lv_event_get_user_data(e), NULL); }
+static struct { lv_obj_t *tile[24]; const char *id[24]; int n, sel, tap; uint32_t tap_ms; } L;
+static void launcher_closed(wm_win_t *w) { (void)w; s_launcher = NULL; L.n = 0; }
+static void launcher_select(int i)
+{
+    L.sel = i;
+    for (int k = 0; k < L.n; k++) {
+        bool sel = k == i;
+        lv_obj_t *lab = lv_obj_get_child(L.tile[k], 1);
+        lv_obj_set_style_bg_opa(lab, sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_obj_set_style_text_color(lab, lv_color_hex(sel ? C_HI : C_INK), 0);
+        lv_obj_set_style_image_recolor_opa(lv_obj_get_child(L.tile[k], 0), sel ? LV_OPA_40 : LV_OPA_TRANSP, 0);
+    }
+}
+static void tile_open(void *arg) { app_open((const char *)arg, NULL); }
+static void tile_add(void *arg) { wm_desktop_add_app((const char *)arg); }
+static void tile_remove(void *arg) { wm_desktop_remove_app((const char *)arg); }
+static void launch_tile(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c == LV_EVENT_PRESSED) { launcher_select(i); return; }
+    if (c == LV_EVENT_LONG_PRESSED) {
+        L.tap = -1;
+        lv_point_t p;
+        lv_indev_get_point(lv_indev_active(), &p);
+        bool on = wm_desktop_has_app(L.id[i]);
+        wm_item_t it[] = { { .label = "Open", .fn = tile_open, .arg = (void *)L.id[i] }, { 0 },
+                           { .label = on ? "Remove from Desktop" : "Add to Desktop", .fn = on ? tile_remove : tile_add, .arg = (void *)L.id[i] } };
+        wm_context_menu(it, 3, p.x, p.y);
+        return;
+    }
+    if (c != LV_EVENT_SHORT_CLICKED) return;
+    if (L.tap == i && lv_tick_elaps(L.tap_ms) < 450) {
+        L.tap = -1;
+        plat_sound("open");
+        app_open(L.id[i], NULL);
+    } else { L.tap = i; L.tap_ms = lv_tick_get(); }
+}
+static void launcher_bg(lv_event_t *e) { if (lv_event_get_target_obj(e) == lv_event_get_current_target_obj(e)) launcher_select(-1); }
+static void launcher_key(wm_win_t *w, uint32_t key, uint8_t mods)
+{
+    (void)w; (void)mods;
+    if (!L.n) return;
+    if (key == LV_KEY_RIGHT || key == LV_KEY_DOWN) launcher_select(L.sel < 0 ? 0 : (L.sel + 1) % L.n);
+    else if (key == LV_KEY_LEFT || key == LV_KEY_UP) launcher_select(L.sel <= 0 ? L.n - 1 : L.sel - 1);
+    else if (key == LV_KEY_ENTER && L.sel >= 0) app_open(L.id[L.sel], NULL);
+}
 static void launcher_open(const char *arg)
 {
     (void)arg;
     if (s_launcher) { wm_focus(s_launcher); return; }
-    wm_win_cfg_t c = { .title = "Applications", .x = -1, .w = 520, .h = 300, .resizable = true, .app_name = "Desktop", .on_close = launcher_closed };
+    wm_win_cfg_t c = { .title = "Applications", .x = -1, .w = 520, .h = 300, .resizable = true, .app_name = "Desktop",
+                       .on_close = launcher_closed, .on_key = launcher_key };
     s_launcher = wm_window(&c);
     const app_t *list[24];
     int na = apps_sorted(APP_APPLICATION, list, 24);
@@ -172,7 +220,10 @@ static void launcher_open(const char *arg)
     lv_obj_set_flex_grow(lv_obj_get_parent(sv), 1);
     lv_obj_set_style_bg_color(lv_obj_get_parent(sv), lv_color_hex(C_HI), 0);
     lv_obj_set_style_bg_opa(lv_obj_get_parent(sv), LV_OPA_COVER, 0);
+    lv_obj_add_flag(sv, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(sv, launcher_bg, LV_EVENT_PRESSED, NULL);
     ui_flex(sv, LV_FLEX_FLOW_ROW_WRAP, 6, 8);
+    L.n = 0; L.sel = L.tap = -1;
     for (int i = 0; i < na; i++) {
         lv_obj_t *t = lv_obj_create(sv);
         lv_obj_remove_style_all(t);
@@ -180,21 +231,23 @@ static void launcher_open(const char *arg)
         ui_flex(t, LV_FLEX_FLOW_COLUMN, 3, 4);
         lv_obj_set_flex_align(t, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_style_bg_color(t, lv_color_hex(0xccccff), LV_STATE_PRESSED);
-        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, LV_STATE_PRESSED);
-        lv_obj_set_style_radius(t, PT(4), 0);
-        lv_obj_add_event_cb(t, launch_tile, LV_EVENT_CLICKED, (void *)list[i]->id);
-        ui_sounds(t);
+        lv_obj_add_flag(t, LV_OBJ_FLAG_EVENT_BUBBLE);     /* drags still scroll the folder */
+        lv_obj_add_event_cb(t, launch_tile, LV_EVENT_ALL, (void *)(intptr_t)i);
         lv_obj_t *ic = wm_icon(t, list[i]->icon, 32);
         lv_obj_remove_flag(ic, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_image_recolor(ic, lv_color_hex(C_INK), 0);
         lv_obj_t *l = ui_label(t, list[i]->name, T5F_META, C_INK);
-        lv_obj_set_width(l, LV_PCT(100));
+        lv_obj_set_style_max_width(l, LV_PCT(100), 0);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_bg_color(l, lv_color_hex(C_INK), 0);
+        lv_obj_set_style_bg_opa(l, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_pad_hor(l, PT(2), 0);
+        L.tile[L.n] = t;
+        L.id[L.n++] = list[i]->id;
     }
 }
 static const app_t LAUNCHER = { "launcher", "Applications", "apps", launcher_open, APP_HIDDEN };
-static void apps_icon_open(void *arg) { (void)arg; launcher_open(NULL); }
 
 /* Desktop icons: volumes and Trash, each with a contextual menu on long-press. */
 static void vol_open(void *arg) { app_open("files", arg); }
@@ -234,7 +287,6 @@ static void trash_context(void *arg, int x, int y)
     wm_item_t it[] = { { .label = "Open", .fn = vol_open, .arg = (void *)"trash:" }, { 0 }, { .label = "Empty Trash...", .fn = trash_empty } };
     wm_context_menu(it, 3, x, y);
 }
-static void dash_open(void *arg) { (void)arg; app_open("dashboards", NULL); }
 
 static void open_start(lv_timer_t *t) { (void)t; app_open("dashboards", NULL); }
 
@@ -264,8 +316,7 @@ void desk_start(void)
         const plat_volume_t *v;
         int nv = plat_volumes_all(&v);
         for (int i = 0; i < nv; i++) wm_desktop_icon_ex(v[i].label, v[i].icon, vol_open, (void *)v[i].path, vol_context);
-        wm_desktop_icon("Applications", "apps", apps_icon_open, NULL);
-        wm_desktop_icon("Dashboards", "dashboards", dash_open, NULL);
+        /* Applications and Dashboards are app icons the desktop adds itself (wm.c) */
         wm_desktop_icon_ex("Trash", "trash", vol_open, (void *)"trash:", trash_context);
         lv_timer_create(vol_poll, 2000, NULL);
         vol_poll(NULL);

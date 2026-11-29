@@ -1,6 +1,7 @@
 // Built-in apps: About, the control panels (each its own small window, chosen from the
 // system menu's Control Panels submenu; changes apply at once), and Notes.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "t5desk/app.h"
 #include "t5desk/lrt.h"
@@ -32,11 +33,11 @@ static lv_obj_t *hrow(lv_obj_t *parent, int gap)
 /* ---- About --------------------------------------------------------------------------- */
 /* About This Computer: the version, what's installed, and live processor and memory use as
  * gradient bars (dark = in use, pale = set aside), refreshed every second. */
-#define ABOUT_APPS 8
+#define ABOUT_APPS 4
 static PSRAM_BSS struct {
     wm_win_t *w;
     lv_obj_t *largest, *uptime, *cpu_bar[2], *cpu_pct[2], *int_bar, *int_txt, *ps_bar, *ps_txt;
-    lv_obj_t *apps;                       /* rows for the Lua apps that are running */
+    lv_obj_t *apps;                       /* rows for the open apps using the most memory */
     int napps;
     char names[ABOUT_APPS][48];
     lv_obj_t *app_bar[ABOUT_APPS], *app_txt[ABOUT_APPS];
@@ -68,18 +69,48 @@ static void usage_row(lv_obj_t *parent, const char *icon, const char *name, lv_o
     *bar = ui_usage(r, 150);
     *txt = ui_label(r, "", T5F_META, C_INK2);
 }
+/* the open apps using the most memory: their windows (wm_app_memory), plus what an app reports
+ * itself (app_t.mem) and a Lua app's heap */
+typedef struct { const char *name, *icon; size_t bytes; } about_app_t;
+static int by_bytes(const void *a, const void *b)
+{
+    size_t x = ((const about_app_t *)a)->bytes, y = ((const about_app_t *)b)->bytes;
+    return x < y ? 1 : x > y ? -1 : 0;
+}
+static int about_apps(about_app_t *out, int max)
+{
+    wm_app_mem_t m[24];
+    about_app_t all[24];
+    int n = wm_app_memory(m, 24), k = 0;
+    for (int i = 0; i < n; i++) {
+        about_app_t e = { m[i].app[0] ? m[i].app : "Desktop", "doc", m[i].bytes };
+        for (int j = 0; j < app_count(); j++) {
+            const app_t *a = app_at(j);
+            if (strcmp(a->name, e.name)) continue;
+            e.icon = a->icon;
+            if (a->mem) e.bytes += a->mem();
+        }
+        if (!strcmp(e.name, "Desktop")) e.icon = "bench";
+        const char *ln, *li;
+        size_t mem, cap;
+        for (int j = 0; lrt_usage(j, &ln, &li, &mem, &cap); j++) if (!strcmp(ln, e.name)) { e.bytes += mem; if (li) e.icon = li; }
+        all[k++] = e;
+    }
+    qsort(all, k, sizeof all[0], by_bytes);
+    if (k > max) k = max;
+    memcpy(out, all, sizeof all[0] * (size_t)k);
+    return k;
+}
 static void about_apps_rebuild(void)
 {
     lv_obj_clean(A.apps);
-    A.napps = 0;
-    const char *name, *icon;
-    size_t mem, cap;
-    for (int i = 0; A.napps < ABOUT_APPS && lrt_usage(i, &name, &icon, &mem, &cap); i++) {
-        snprintf(A.names[A.napps], sizeof A.names[0], "%s", name);
-        usage_row(A.apps, icon, name, &A.app_bar[A.napps], &A.app_txt[A.napps]);
-        A.napps++;
+    about_app_t e[24];
+    A.napps = about_apps(e, ABOUT_APPS);
+    for (int i = 0; i < A.napps; i++) {
+        snprintf(A.names[i], sizeof A.names[0], "%s", e[i].name);
+        usage_row(A.apps, e[i].icon, e[i].name, &A.app_bar[i], &A.app_txt[i]);
     }
-    if (!A.napps) ui_label(A.apps, "No Lua apps are running.", T5F_META, C_INK2);
+    if (!A.napps) ui_label(A.apps, "No applications are open.", T5F_META, C_INK2);
 }
 static void about_tick(lv_timer_t *t)
 {
@@ -104,17 +135,16 @@ static void about_tick(lv_timer_t *t)
     ui_usage_set(A.ps_bar, (int)((uint64_t)pu * 1000 / LV_MAX(u.ps_total, 1)), 0);
     used_of(b, sizeof b, pu, u.ps_total);
     lv_label_set_text(A.ps_txt, b);
-    /* Lua apps: rebuild the rows when the set changes, else just update them */
-    const char *name, *icon;
-    size_t mem, cap;
-    int n = 0;
-    bool same = true;
-    while (lrt_usage(n, &name, &icon, &mem, &cap)) { if (n >= A.napps || strcmp(name, A.names[n])) same = false; n++; }
-    if (n != A.napps) same = false;
+    /* applications: rebuild the rows when the set or the order changes, else just update them */
+    about_app_t e[ABOUT_APPS];
+    int n = about_apps(e, ABOUT_APPS);
+    bool same = n == A.napps;
+    for (int i = 0; same && i < n; i++) same = !strcmp(e[i].name, A.names[i]);
     if (!same) { about_apps_rebuild(); wm_fit_height(A.w); }
-    for (int i = 0; i < A.napps && lrt_usage(i, &name, &icon, &mem, &cap); i++) {
-        ui_usage_set(A.app_bar[i], (int)((uint64_t)mem * 1000 / LV_MAX(cap, 1)), 1000);
-        used_of(b, sizeof b, mem, cap);
+    size_t top = n ? LV_MAX(e[0].bytes, 1) : 1;
+    for (int i = 0; i < A.napps && i < n; i++) {
+        ui_usage_set(A.app_bar[i], (int)((uint64_t)e[i].bytes * 1000 / top), 0);
+        kb_text(b, sizeof b, e[i].bytes);
         lv_label_set_text(A.app_txt[i], b);
     }
 }
@@ -163,15 +193,14 @@ static void about_open(const char *arg)
     A.uptime = fact(facts, "Up for:", "");
     fact(facts, "", u.chip ? u.chip : "");
 
-    lv_obj_t *g = ui_group(col, "Processor", false);
+    lv_obj_t *g = ui_group(col, "Processor and Memory", false);   /* one group: room for the app list */
     for (int i = 0; i < 2; i++) {
         snprintf(b, sizeof b, "Core %d", i + 1);
         usage_row(g, "chip", b, &A.cpu_bar[i], &A.cpu_pct[i]);
     }
-    g = ui_group(col, "Memory", false);
     usage_row(g, "internal", "Internal RAM", &A.int_bar, &A.int_txt);
     usage_row(g, "internal", "PSRAM", &A.ps_bar, &A.ps_txt);
-    g = ui_group(col, "Lua Apps", false);
+    g = ui_group(col, "Applications", false);
     A.apps = column(g, 4, 0);
     about_apps_rebuild();
     A.tick = lv_timer_create(about_tick, 1000, NULL);
@@ -355,7 +384,7 @@ static void on_vol(lv_event_t *e)
     plat_set_volume(v);
     plat_setting_set("volume", v);
 }
-static void on_vol_done(lv_event_t *e) { (void)e; plat_sound("alert"); }    /* a sample at the new level */
+static void on_vol_done(lv_event_t *e) { (void)e; plat_sound("volume"); }    /* a sample at the new level */
 static void on_sounds(lv_event_t *e) { plat_setting_set("sounds", ui_check_get(lv_event_get_current_target_obj(e))); }
 /* where the sound goes: the 3.5 mm jack switches it (the driver does that; this just says so) */
 static void out_tick(lv_timer_t *t)

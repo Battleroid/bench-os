@@ -436,3 +436,15 @@ void sim_sensors_start(void)
     lv_timer_create(sim_air, 2000, NULL);
     s_th_timer = lv_timer_create(sim_thermal, 250, NULL);
 }
+
+/* Web Sharing: no server in the simulator, only its state */
+static plat_web_status_t s_web;
+bool plat_web_start(bool files, bool metrics, char *err, size_t n)
+{
+    (void)err; (void)n;
+    s_web.running = true; s_web.files = files; s_web.metrics = metrics;
+    snprintf(s_web.ip, sizeof s_web.ip, "192.168.1.50");
+    return true;
+}
+void plat_web_stop(void) { s_web.running = false; }
+void plat_web_status(plat_web_status_t *s) { *s = s_web; if (!s->running) s->ip[0] = 0; s->requests = s_web.running ? 3 : 0; }

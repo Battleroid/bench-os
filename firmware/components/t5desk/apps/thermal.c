@@ -440,7 +440,7 @@ static lv_obj_t *reading(lv_obj_t *g, const char *name, lv_obj_t **val)
 {
     lv_obj_t *r = lv_obj_create(g);
     lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_size(r, LV_PCT(50), LV_SIZE_CONTENT);      /* two to a row: the window fits under the menu bar */
     ui_flex(r, LV_FLEX_FLOW_COLUMN, 0, 0);
     ui_label(r, name, T5F_LABEL, C_INK2);
     *val = ui_label(r, "--", T5F_VALUE, C_INK);
@@ -551,6 +551,8 @@ static void thermal_open(const char *arg)
     lv_obj_set_flex_grow(right, 1);
     ui_flex(right, LV_FLEX_FLOW_COLUMN, 6, 0);
     lv_obj_t *g = ui_group(right, "Readings", false);
+    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_row(g, PT(4), 0);
     reading(g, "Hottest", &T.v_max);
     reading(g, "Coldest", &T.v_min);
     lv_obj_set_style_text_color(T.v_max, lv_color_hex(C_DOWN), 0);   /* match their rings on the picture */

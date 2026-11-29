@@ -144,7 +144,13 @@ static const op_t IC_MOTION[] = { C(16, 16, 12, 0xe8f2e0, 0), C(16, 16, 6, NONE,
 static const op_t IC_METER[] = { R(3, 7, 26, 18, 0xffffff, 0), R(6, 20, 3, 3, 0x0b7a5c, NONE), R(10, 17, 3, 6, 0x0b7a5c, NONE),
     R(14, 14, 3, 9, 0x0b7a5c, NONE), R(18, 11, 3, 12, 0xb07d00, NONE), R(22, 10, 3, 13, 0xc42d16, NONE), END };
 
+/* a globe: Web Sharing */
+static const op_t IC_WEB[] = { C(16, 16, 12, 0x9cc8f0, 0), L(16, 4, 16, 28, 0x1f3fd6, 10), L(4, 16, 28, 16, 0x1f3fd6, 10),
+    L(7, 10, 25, 10, 0x1f3fd6, 10), L(7, 22, 25, 22, 0x1f3fd6, 10), L(11, 6, 11, 26, 0x1f3fd6, 10), L(21, 6, 21, 26, 0x1f3fd6, 10),
+    C(16, 16, 12, NONE, 0), END };
+
 static const struct { const char *name; const op_t *ops; } ICONS[] = {
+    { "web", IC_WEB },
     { "thermal", IC_THERMAL }, { "air", IC_AIR }, { "game", IC_GAME }, { "motion", IC_MOTION }, { "meter", IC_METER },
     { "apps", IC_APPS }, { "calc", IC_CALC }, { "sticky", IC_STICKY }, { "clock", IC_CLOCK }, { "picture", IC_PICTURE }, { "find", IC_FIND },
     { "calendar", IC_CALENDAR }, { "puzzle", IC_PUZZLE }, { "keyboard", IC_KEYBOARD }, { "graph", IC_GRAPH },
@@ -294,6 +300,11 @@ static lv_draw_buf_t *png_render(const char *dev_path, int px)
 #endif
 }
 
+bool wm__icon_buf(const void *buf)
+{
+    for (int i = 0; i < s_ncache; i++) if (s_cache[i].buf == buf) return true;
+    return false;
+}
 lv_obj_t *wm_icon(lv_obj_t *parent, const char *name, int size_pt)
 {
     int px = PT(size_pt);

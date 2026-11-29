@@ -15,6 +15,7 @@
 #include "lvgl.h"
 #include "t5_ui/t5_ui.h"
 #include "t5_ui/plane.h"
+#include "t5_ui/ui_diag.h"
 #include "t5_display/t5_display.h"
 #include "t5kbd.h"
 #include "t5desk/wm.h"
@@ -170,6 +171,32 @@ static int cmd_stats(int argc, char **argv)
     return 0;
 }
 
+static int cmd_web(int argc, char **argv)
+{
+    char err[96] = "";
+    if (argc > 1 && !strcmp(argv[1], "stop")) plat_web_stop();
+    else if (argc > 1 && !strcmp(argv[1], "start") && !plat_web_start(true, true, err, sizeof err)) printf("WEB error: %s\n", err);
+    plat_web_status_t st;
+    plat_web_status(&st);
+    printf("WEB %s ip=%s requests=%lu files=%d metrics=%d\n", st.running ? "on" : "off", st.ip, (unsigned long)st.requests, st.files, st.metrics);
+    return 0;
+}
+
+static int cmd_frames(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    static t5_ui_frame_rec_t r[T5_UI_FRAME_LOG];
+    int n = t5_ui_frame_log(r, T5_UI_FRAME_LOG);
+    for (int i = 0; i < n; i++) {
+        printf("FRAME t=%lu render=%lu px=%lu areas=%lu ppa=%lu/%lu wait=%lu flushwait=%lu area=%d,%d-%d,%d\n",
+               (unsigned long)r[i].start_ms, (unsigned long)r[i].render_us, (unsigned long)r[i].px, (unsigned long)r[i].nareas,
+               (unsigned long)r[i].ppa_us, (unsigned long)r[i].ppa_n, (unsigned long)r[i].wait_us, (unsigned long)r[i].flush_wait_us,
+               r[i].x1, r[i].y1, r[i].x2, r[i].y2);
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    return 0;
+}
+
 static lv_draw_buf_t *s_snap;
 /* Blend an ARGB8888 layer snapshot (menubar, menus, alerts, touch-lock overlay) over the screen. */
 static void blend_layer(lv_obj_t *layer)
@@ -257,10 +284,11 @@ static int cmd_tap(int argc, char **argv)
 }
 static int cmd_drag(int argc, char **argv)
 {
-    if (argc < 5) { printf("usage: drag X1 Y1 X2 Y2\n"); return 1; }
+    if (argc < 5) { printf("usage: drag X1 Y1 X2 Y2 [STEPS] [MS]\n"); return 1; }
     int x1 = atoi(argv[1]), y1 = atoi(argv[2]), x2 = atoi(argv[3]), y2 = atoi(argv[4]);
+    int steps = argc > 5 ? LV_CLAMP(1, atoi(argv[5]), 400) : 15, ms = argc > 6 ? LV_CLAMP(5, atoi(argv[6]), 200) : 35;   /* a finger: 60 steps of 16 ms */
     s_inj_x = x1; s_inj_y = y1; s_inj_down = 1; inj_wait(80);
-    for (int i = 1; i <= 15; i++) { s_inj_x = x1 + (x2 - x1) * i / 15; s_inj_y = y1 + (y2 - y1) * i / 15; inj_wait(35); }
+    for (int i = 1; i <= steps; i++) { s_inj_x = x1 + (x2 - x1) * i / steps; s_inj_y = y1 + (y2 - y1) * i / steps; inj_wait(ms); }
     s_inj_down = 0; inj_wait(120);
     printf("DRAG done\n");
     return 0;
@@ -594,6 +622,8 @@ void console_start(void)
     if (esp_console_new_repl_usb_serial_jtag(&dev, &cfg, &repl) != ESP_OK) { ESP_LOGE("console", "no REPL"); return; }
     const esp_console_cmd_t cmds[] = {
         { .command = "stats", .help = "frame rate and memory", .func = cmd_stats },
+        { .command = "web", .help = "Web Sharing: web [start|stop]", .func = cmd_web },
+        { .command = "frames", .help = "the last frames: render time and redrawn area", .func = cmd_frames },
         { .command = "windows", .help = "list the open windows", .func = cmd_windows },
         { .command = "rx", .help = "receive a file in binary: rx PATH SIZE (tools/rxsend.py)", .func = cmd_rx },
         { .command = "thermal", .help = "thermal camera speed: thermal [1|2|4|8|16|32]", .func = cmd_thermal },

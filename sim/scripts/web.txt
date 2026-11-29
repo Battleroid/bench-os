@@ -1,0 +1,8 @@
+# Web Sharing: off, then started (the simulator has no server, only its state)
+wait 1800
+open web
+wait 500
+shot w01-off
+tap 757 500
+wait 500
+shot w02-on

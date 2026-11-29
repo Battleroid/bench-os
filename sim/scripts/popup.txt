@@ -8,3 +8,8 @@ tap 950 700
 wait 600
 shot p03-popped
 
+# another window in front of the open pop-up covers its tab too
+open about
+wait 600
+shot p04-covered
+tap 950 700

@@ -69,6 +69,7 @@ static int render(const char *ev, float *acc, int n)
     else if (!strcmp(ev, "close")) { tone(acc, n, 900, 380, 0.09f, W_TRI, 0.25f, 0); len = 0.1f; }
     else if (!strcmp(ev, "collapse")) { noise(acc, n, 0.06f, 2500, 0.3f, 0); tone(acc, n, 700, 1400, 0.05f, W_SQUARE, 0.08f, 0); len = 0.07f; }
     else if (!strcmp(ev, "alert")) { tone(acc, n, 880, 880, 0.09f, W_SQUARE, 0.14f, 0); tone(acc, n, 660, 660, 0.12f, W_SQUARE, 0.14f, 0.11f); len = 0.25f; }
+    else if (!strcmp(ev, "volume")) { tone(acc, n, 880, 880, 0.10f, W_SQUARE, 0.16f, 0); len = 0.12f; }   /* a sample at the new level */
     else if (!strcmp(ev, "trash")) { noise(acc, n, 0.22f, 1800, 0.6f, 0); noise(acc, n, 0.12f, 600, 0.5f, 0.08f); len = 0.25f; }
     else if (!strcmp(ev, "message")) { tone(acc, n, 1318.5f, 1318.5f, 0.12f, W_SINE, 0.2f, 0); tone(acc, n, 1760, 1760, 0.18f, W_SINE, 0.16f, 0.1f); len = 0.3f; }
     else if (!strcmp(ev, "record")) {

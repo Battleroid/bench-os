@@ -60,6 +60,13 @@ typedef struct {
 } plat_wifi_status_t;
 typedef struct { char ssid[33]; int rssi; bool secured, saved; } plat_wifi_ap_t;
 void plat_wifi_status(plat_wifi_status_t *s);
+/* Web Sharing (web_plat.c): a read-only web server on the Wi-Fi network for the card's files and
+ * the readings. start: false with err when not on Wi-Fi or it couldn't start; calling it again
+ * while running changes what's shared. */
+typedef struct { bool running, files, metrics; uint32_t requests; char ip[16]; } plat_web_status_t;
+bool plat_web_start(bool files, bool metrics, char *err, size_t n);
+void plat_web_stop(void);
+void plat_web_status(plat_web_status_t *s);
 void plat_wifi_enable(bool on);
 void plat_wifi_scan(void);
 bool plat_wifi_scanning(void);

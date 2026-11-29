@@ -40,6 +40,8 @@ typedef struct {
 
 t5_err_t t5_touch_init(void);
 t5_err_t t5_touch_read(t5_touch_state_t *out);
+/* Bench OS: the same, but a press not yet read is reported once after the finger lifts */
+t5_err_t t5_touch_read_latched(t5_touch_state_t *out);
 void t5_touch_info(t5_touch_info_t *out);
 
 /* Called from the touch task for every sample, including the release (count 0). */

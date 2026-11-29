@@ -38,3 +38,4 @@ void wm__menubar_refresh(void);
 bool wm__menus_key(uint32_t key);   /* true when a menu was open and took the key */
 void wm__menus_reset(void);         /* after the desktop is rebuilt */
 void wm__balloon_check(lv_obj_t *pressed);
+bool wm__icon_buf(const void *buf);   /* one of the shared icon renders (icons.c) */

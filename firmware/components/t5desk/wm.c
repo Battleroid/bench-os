@@ -12,8 +12,15 @@
 #include "t5desk/wm.h"
 #include "t5desk/picio.h"
 #include "wm_priv.h"
+/* object internals, for wm_app_memory */
+#include "src/core/lv_obj_private.h"
+#include "src/core/lv_obj_class_private.h"
+#include "src/core/lv_obj_style_private.h"
+#include "src/misc/lv_style_private.h"
+#include "src/widgets/label/lv_label_private.h"
+void lv_image_cache_drop(const void *src);   /* LVGL, not in lvgl.h */
 
-#define MAX_ICONS 12
+#define MAX_ICONS 24
 #define TAB_PT    STRIP_PT
 #define C_PRESS_BG 0x8c8c8c
 
@@ -26,7 +33,7 @@ static int s_cascade;
 static bool s_locked, s_strip_open = true;
 static int s_volume = 60;
 
-typedef struct { const char *label, *icon; void (*open)(void *); void *arg; void (*context)(void *, int, int); } dicon_t;
+typedef struct { const char *label, *icon; void (*open)(void *); void *arg; void (*context)(void *, int, int); bool alias; } dicon_t;   /* alias: an app's icon, arg its id */
 static dicon_t s_icons[MAX_ICONS];
 static int s_icons_n;
 
@@ -51,13 +58,11 @@ lv_obj_t *wm__plain(lv_obj_t *parent, int x, int y, int w, int h, uint32_t bg)
 }
 #define plain_px wm__plain
 
-/* 1 x 3 pinstripe tile: highlight, shadow, face. */
-static uint16_t s_stripe_px[3];
-static lv_image_dsc_t s_stripe = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = 1, .h = 3, .stride = 2 },
-    .data_size = sizeof s_stripe_px,
-    .data = (const uint8_t *)s_stripe_px,
-};
+/* Pinstripe tile, highlight, shadow, face rows over 256 x 30 px: a tiled background is drawn one tile
+ * at a time, so a 1 x 3 tile made a title bar thousands of image draws. Built in desktop_build. */
+#define STRIPE_W 256
+#define STRIPE_H 30
+static lv_draw_buf_t *s_stripe;
 static uint16_t rgb565(uint32_t c) { return ((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F); }
 
 wm_win_t *wm__win_of(lv_obj_t *o)
@@ -317,8 +322,15 @@ static void outline_show(int x, int y, int w, int h)
     for (int i = 0; i < 4; i++) {
         lv_obj_set_pos(s_obar[i], r[i][0], r[i][1]);
         lv_obj_set_size(s_obar[i], r[i][2], r[i][3]);
-        if (!s_ol_on) { lv_obj_remove_flag(s_obar[i], LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(s_obar[i]); }
+        if (!s_ol_on) lv_obj_remove_flag(s_obar[i], LV_OBJ_FLAG_HIDDEN);
     }
+    /* Reordering invalidates the whole parent (the top layer, so the full screen): only when
+     * something was added above the bars since. */
+    int n = (int)lv_obj_get_child_count(lv_layer_top());
+    bool on_top = true;
+    for (int i = 0; i < 4; i++) on_top = on_top && lv_obj_get_index(s_obar[i]) >= n - 4;
+    if (!s_ol_on && !on_top)
+        for (int i = 0; i < 4; i++) lv_obj_move_foreground(s_obar[i]);
     s_ol_x = x; s_ol_y = y; s_ol_w = w; s_ol_h = h;
     s_ol_on = true;
 }
@@ -434,6 +446,7 @@ static void on_tab(lv_event_t *e)
     plat_sound(w->popped ? "open" : "close");
     if (w->popped) wm_focus(w); else focus_top();
 }
+static void tab_ext(lv_event_t *e);
 static void tab_build(wm_win_t *w)
 {
     lv_obj_t *t = plain_px(s_tablayer, 0, 0, 10, PT(TAB_PT), C_FACE);
@@ -461,6 +474,12 @@ static void tab_build(wm_win_t *w)
     lv_obj_add_event_cb(t, on_tab, LV_EVENT_CLICKED, w);
     ui_sounds(t);
     w->tab = t;
+    lv_obj_add_event_cb(w->obj, tab_ext, LV_EVENT_REFR_EXT_DRAW_SIZE, w);
+}
+static void tab_ext(lv_event_t *e)
+{
+    wm_win_t *w = lv_event_get_user_data(e);
+    if (w->popup && w->popped) lv_event_set_ext_draw_size(e, PT(TAB_PT) + ui_line());
 }
 static void tabs_layout(void)
 {
@@ -472,13 +491,32 @@ static void tabs_layout(void)
         int tw = PX2PT(lv_obj_get_width(w->tab));
         x -= tw + 2;
         w->tab_x = LV_MAX(0, x);
-        if (!w->popped) lv_obj_set_pos(w->tab, PT(w->tab_x), PT(ui_screen_h() - TAB_PT));
+        if (!w->popped) {
+            if (lv_obj_get_parent(w->tab) != s_tablayer) {
+                lv_obj_set_parent(w->tab, s_tablayer);
+                lv_obj_remove_flag(w->tab, LV_OBJ_FLAG_FLOATING);
+                lv_obj_remove_flag(w->obj, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+                lv_obj_refresh_ext_draw_size(w->obj);
+            }
+            lv_obj_set_pos(w->tab, PT(w->tab_x), PT(ui_screen_h() - TAB_PT));
+        }
     }
-    /* an open pop-up window rises from the bottom edge, its tab riding on its top */
+    /* an open pop-up window rises from the bottom edge, its tab riding on its top: a child of the
+     * window then (drawn outside it), so windows brought in front cover the tab too */
     for (wm_win_t *w = s_wins; w; w = w->next) {
         if (!w->popup || !w->popped) continue;
         win_layout(w);
-        lv_obj_set_pos(w->tab, lv_obj_get_x(w->obj) + PT(12), lv_obj_get_y(w->obj) - PT(TAB_PT) + ui_line());
+        if (lv_obj_get_parent(w->tab) != w->obj) {
+            lv_obj_add_flag(w->obj, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+            lv_obj_set_parent(w->tab, w->obj);
+            lv_obj_add_flag(w->tab, LV_OBJ_FLAG_FLOATING);
+            lv_obj_refresh_ext_draw_size(w->obj);    /* drawn (and touched) up to a tab's height outside */
+        }
+        lv_obj_update_layout(w->obj);
+        lv_area_t wc, cc;
+        lv_obj_get_coords(w->obj, &wc);
+        lv_obj_get_content_coords(w->obj, &cc);
+        lv_obj_set_pos(w->tab, wc.x1 + PT(12) - cc.x1, wc.y1 - PT(TAB_PT) + ui_line() - cc.y1);
     }
 }
 void wm__set_popup(wm_win_t *w, bool popup)
@@ -489,6 +527,9 @@ void wm__set_popup(wm_win_t *w, bool popup)
     if (popup) { tab_build(w); w->popped = false; }
     else {
         if (w->tab) { lv_obj_delete(w->tab); w->tab = NULL; }
+        lv_obj_remove_event_cb_with_user_data(w->obj, tab_ext, w);
+        lv_obj_remove_flag(w->obj, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+        lv_obj_refresh_ext_draw_size(w->obj);
         w->popped = false;
         w->y = LV_MIN(w->y, ui_screen_h() - w->h - TAB_PT - 4);
         if (w->y < MENU_PT + 4) w->y = MENU_PT + 4;
@@ -528,9 +569,9 @@ wm_win_t *wm_window(const wm_win_cfg_t *cfg)
     lv_obj_add_event_cb(w->tb, on_title, LV_EVENT_ALL, w);
     w->stripe_l = plain_px(w->tb, 0, 0, 0, 0, C_FACE);
     w->stripe_r = plain_px(w->tb, 0, 0, 0, 0, C_FACE);
-    lv_obj_set_style_bg_image_src(w->stripe_l, &s_stripe, 0);
+    lv_obj_set_style_bg_image_src(w->stripe_l, s_stripe, 0);
     lv_obj_set_style_bg_image_tiled(w->stripe_l, true, 0);
-    lv_obj_set_style_bg_image_src(w->stripe_r, &s_stripe, 0);
+    lv_obj_set_style_bg_image_src(w->stripe_r, s_stripe, 0);
     lv_obj_set_style_bg_image_tiled(w->stripe_r, true, 0);
     w->title = ui_label(w->tb, w->title_s, T5F_TITLE, C_INK);
     lv_label_set_long_mode(w->title, LV_LABEL_LONG_MODE_DOTS);
@@ -585,6 +626,46 @@ void wm_list(void (*each)(const char *app, const char *title, bool active, void 
     wm_win_t *a = wm_active();
     for (wm_win_t *w = s_wins; w; w = w->next)
         if (!w->closing) each(w->cfg.app_name ? w->cfg.app_name : "", w->title_s, w == a, arg);
+}
+
+/* What an app's windows hold: every object, its styles and texts, and the pixel buffers its images
+ * and canvases own (shared icons left out). An estimate from the sizes LVGL asks for. */
+static size_t obj_mem(lv_obj_t *o)
+{
+    size_t n = o->class_p ? o->class_p->instance_size : sizeof(lv_obj_t);
+    if (o->spec_attr) n += sizeof(*o->spec_attr) + o->spec_attr->child_cnt * sizeof(lv_obj_t *);
+    n += o->style_cnt * sizeof(lv_obj_style_t);
+    for (uint32_t i = 0; i < o->style_cnt; i++) {
+        const lv_style_t *s = o->styles[i].style;
+        if (o->styles[i].is_local && s && s->prop_cnt != 255) n += sizeof(lv_style_t) + s->prop_cnt * (sizeof(lv_style_value_t) + sizeof(lv_style_prop_t));
+    }
+    if (lv_obj_has_class(o, &lv_label_class)) {
+        const lv_label_t *l = (const lv_label_t *)o;
+        if (!l->static_txt && l->text) n += strlen(l->text) + 1;
+    } else if (lv_obj_has_class(o, &lv_image_class)) {
+        const void *src = lv_image_get_src(o);
+        if (src && lv_image_src_get_type(src) == LV_IMAGE_SRC_VARIABLE && !wm__icon_buf(src)) {
+            const lv_draw_buf_t *b = src;
+            if (b->header.flags & LV_IMAGE_FLAGS_ALLOCATED) n += b->data_size;
+        }
+    }
+    uint32_t k = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < k; i++) n += obj_mem(lv_obj_get_child(o, i));
+    return n;
+}
+int wm_app_memory(wm_app_mem_t *out, int max)
+{
+    int n = 0;
+    for (wm_win_t *w = s_wins; w; w = w->next) {
+        if (w->closing) continue;
+        const char *app = w->cfg.app_name ? w->cfg.app_name : "";
+        int i = 0;
+        while (i < n && strcmp(out[i].app, app)) i++;
+        if (i == n) { if (n == max) continue; out[n++] = (wm_app_mem_t){ app, 0, 0 }; }
+        out[i].bytes += sizeof *w + obj_mem(w->obj) + (w->tab && lv_obj_get_parent(w->tab) != w->obj ? obj_mem(w->tab) : 0);
+        out[i].windows++;
+    }
+    return n;
 }
 
 void wm_set_title(wm_win_t *w, const char *t)
@@ -872,7 +953,7 @@ static void mod_pick(int idx, void *arg)
         s_volume = lvls[idx] * 100 / 7;
         plat_set_volume(s_volume);
         plat_setting_set("volume", s_volume);
-        plat_sound("click");
+        plat_sound("volume");
     } else if (mod == MOD_BRIGHT) {
         if (idx > 4) { app_open("panels", "display"); return; }
         int v = (5 - idx) * 20;
@@ -1076,10 +1157,34 @@ static void strip_build(void)
 }
 
 /* ---- desktop icons ------------------------------------------------------------------------ */
+/* Icons sit on a grid of cells from the top-right corner down, then leftwards (the Trash at the
+ * bottom right). Drag one to move it (dropped on a taken cell, it goes to the nearest free one). App
+ * icons are added from the Applications window and leave by their menu or by being dropped on the
+ * Trash. Chosen cells and app icons are kept in /data/desktop.txt. */
+#define DESK_FILE "/data/desktop.txt"
+#define CELL_W 80
+#define CELL_H 54
 static uint32_t s_icon_tap_ms;
 static int s_icon_tap = -1;
 static lv_obj_t *s_icon_objs[MAX_ICONS];
 static bool s_icon_hidden[MAX_ICONS];
+static signed char s_cell[MAX_ICONS][2];   /* the cell chosen for it (col, row), or -1: wherever is free */
+static signed char s_at[MAX_ICONS][2];     /* where it is now */
+static bool s_desk_loaded, s_drag_on, s_dragged;
+static lv_point_t s_drag_start, s_drag_org;
+
+static int grid_rows(void) { return LV_MAX(1, (ui_screen_h() - MENU_PT - 12) / CELL_H); }
+static int grid_cols(void) { return LV_MAX(1, (ui_screen_w() - 8) / CELL_W); }
+static int cell_x(int col) { return ui_screen_w() - 78 - col * CELL_W; }
+static int cell_y(int row) { return MENU_PT + 8 + row * CELL_H; }
+static bool is_trash(int i) { return !strcmp(s_icons[i].icon, "trash"); }
+static bool icon_live(int i) { return s_icon_objs[i] && !s_icon_hidden[i]; }
+static int icon_in_cell(int c, int r, int except)
+{
+    for (int k = 0; k < s_icons_n; k++)
+        if (k != except && icon_live(k) && s_at[k][0] == c && s_at[k][1] == r) return k;
+    return -1;
+}
 
 static void icon_select(int i)
 {
@@ -1093,21 +1198,196 @@ static void icon_select(int i)
     }
 }
 
+static void desk_icons_layout(void)
+{
+    int rows = grid_rows(), cols = grid_cols();
+    for (int i = 0; i < s_icons_n; i++) s_at[i][0] = s_at[i][1] = -1;
+    /* first the icons with a cell of their own */
+    for (int i = 0; i < s_icons_n; i++) {
+        if (!icon_live(i)) continue;
+        int c = s_cell[i][0], r = s_cell[i][1];
+        if (c < 0 && is_trash(i)) { c = 0; r = rows - 1; }
+        if (c >= 0 && c < cols && r >= 0 && r < rows && icon_in_cell(c, r, i) < 0) { s_at[i][0] = (signed char)c; s_at[i][1] = (signed char)r; }
+    }
+    /* then the rest, in order, in the first free cells down the right edge */
+    for (int i = 0; i < s_icons_n; i++) {
+        if (!icon_live(i) || s_at[i][0] >= 0) continue;
+        for (int c = 0; c < cols && s_at[i][0] < 0; c++)
+            for (int r = 0; r < rows; r++)
+                if (icon_in_cell(c, r, i) < 0) { s_at[i][0] = (signed char)c; s_at[i][1] = (signed char)r; break; }
+    }
+    for (int i = 0; i < s_icons_n; i++)
+        if (icon_live(i) && s_at[i][0] >= 0) lv_obj_set_pos(s_icon_objs[i], PT(cell_x(s_at[i][0])), PT(cell_y(s_at[i][1])));
+}
+
+static void desk_save(void)
+{
+    char real[200];
+    plat_path(DESK_FILE, real, sizeof real);
+    FILE *f = fopen(real, "w");
+    if (!f) return;
+    for (int i = 0; i < s_icons_n; i++) {
+        if (s_icons[i].alias) fprintf(f, "app\t%s\t%d\t%d\n", (const char *)s_icons[i].arg, s_cell[i][0], s_cell[i][1]);
+        else if (s_cell[i][0] >= 0) fprintf(f, "pos\t%s\t%d\t%d\n", s_icons[i].label, s_cell[i][0], s_cell[i][1]);
+    }
+    fclose(f);
+}
+
+/* app icons */
+static const app_t *app_by_id(const char *id)
+{
+    for (int i = 0; i < app_count(); i++) if (!strcmp(app_at(i)->id, id)) return app_at(i);
+    return NULL;
+}
+static int alias_index(const char *id)
+{
+    for (int i = 0; i < s_icons_n; i++) if (s_icons[i].alias && !strcmp((const char *)s_icons[i].arg, id)) return i;
+    return -1;
+}
+static void alias_open(void *arg) { app_open((const char *)arg, NULL); }
+static void desk_icons_build(void);
+static void icons_rebuild(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < MAX_ICONS; i++) if (s_icon_objs[i]) { lv_obj_delete(s_icon_objs[i]); s_icon_objs[i] = NULL; }
+    s_icon_tap = -1;
+    desk_icons_build();
+    desk_icons_layout();
+}
+static void icon_remove(int i)
+{
+    for (int k = i; k + 1 < s_icons_n; k++) {
+        s_icons[k] = s_icons[k + 1];
+        s_icon_hidden[k] = s_icon_hidden[k + 1];
+        s_cell[k][0] = s_cell[k + 1][0]; s_cell[k][1] = s_cell[k + 1][1];
+    }
+    s_icons_n--;
+    desk_save();
+    lv_async_call(icons_rebuild, NULL);   /* the objects (one may be in its own event) go later */
+}
+static void alias_remove(void *arg) { int i = alias_index(arg); if (i >= 0) icon_remove(i); }
+static void alias_context(void *arg, int x, int y)
+{
+    wm_item_t it[] = { { .label = "Open", .fn = alias_open, .arg = arg }, { 0 }, { .label = "Remove from Desktop", .fn = alias_remove, .arg = arg } };
+    wm_context_menu(it, 3, x, y);
+}
+static bool alias_add(const app_t *a, int c, int r)
+{
+    if (!a || s_icons_n >= MAX_ICONS || alias_index(a->id) >= 0) return false;
+    int i = s_icons_n++;
+    s_icons[i] = (dicon_t){ a->name, a->icon, alias_open, (void *)a->id, alias_context, true };
+    s_icon_hidden[i] = false;
+    s_cell[i][0] = (signed char)c; s_cell[i][1] = (signed char)r;
+    return true;
+}
+bool wm_desktop_has_app(const char *id) { return alias_index(id) >= 0; }
+bool wm_desktop_add_app(const char *id)
+{
+    if (!alias_add(app_by_id(id), -1, -1)) return false;
+    icons_rebuild(NULL);
+    int i = s_icons_n - 1;
+    s_cell[i][0] = s_at[i][0]; s_cell[i][1] = s_at[i][1];   /* stays in the cell it found */
+    desk_save();
+    plat_sound("drop");
+    return true;
+}
+void wm_desktop_remove_app(const char *id) { alias_remove((void *)id); }
+
+/* the saved layout, or the first time, Applications and Dashboards as app icons */
+static void desk_load(void)
+{
+    for (int i = 0; i < MAX_ICONS; i++) s_cell[i][0] = s_cell[i][1] = -1;
+    char real[200], line[160];
+    plat_path(DESK_FILE, real, sizeof real);
+    FILE *f = fopen(real, "r");
+    if (!f) {
+        alias_add(app_by_id("launcher"), -1, -1);
+        alias_add(app_by_id("dashboards"), -1, -1);
+        return;
+    }
+    while (fgets(line, sizeof line, f)) {
+        char kind[8], name[64];
+        int c = -1, r = -1;
+        if (sscanf(line, "%7[^\t]\t%63[^\t]\t%d\t%d", kind, name, &c, &r) < 2) continue;
+        if (!strcmp(kind, "app")) alias_add(app_by_id(name), c, r);
+        else if (!strcmp(kind, "pos"))
+            for (int i = 0; i < s_icons_n; i++)
+                if (!s_icons[i].alias && !strcmp(s_icons[i].label, name)) { s_cell[i][0] = (signed char)c; s_cell[i][1] = (signed char)r; }
+    }
+    fclose(f);
+}
+
+/* dropped at the end of a drag: the cell nearest its middle, or the nearest free one */
+static void icon_drop(int i)
+{
+    lv_obj_t *o = s_icon_objs[i];
+    int rows = grid_rows(), cols = grid_cols();
+    int px = PX2PT(lv_obj_get_x(o)), py = PX2PT(lv_obj_get_y(o));
+    int c = LV_CLAMP(0, (cell_x(0) - px + CELL_W / 2) / CELL_W, cols - 1);
+    int r = LV_CLAMP(0, (py - cell_y(0) + CELL_H / 2) / CELL_H, rows - 1);
+    if (cell_x(0) - px + CELL_W / 2 < 0) c = 0;
+    if (py - cell_y(0) + CELL_H / 2 < 0) r = 0;
+    int t = icon_in_cell(c, r, i);
+    if (t >= 0 && is_trash(t) && s_icons[i].alias) {       /* an app icon dropped on the Trash leaves */
+        plat_sound("trash");
+        icon_remove(i);
+        return;
+    }
+    if (t >= 0) {
+        int best = -1;
+        for (int cc = 0; cc < cols; cc++)
+            for (int rr = 0; rr < rows; rr++) {
+                if (icon_in_cell(cc, rr, i) >= 0) continue;
+                int d = (cc - c) * (cc - c) * CELL_W * CELL_W + (rr - r) * (rr - r) * CELL_H * CELL_H;
+                if (best < 0 || d < best) { best = d; t = cc * 256 + rr; }
+            }
+        if (best < 0) { desk_icons_layout(); return; }    /* no room: back where it was */
+        c = t / 256; r = t % 256;
+    }
+    plat_sound("drop");
+    s_cell[i][0] = (signed char)c; s_cell[i][1] = (signed char)r;
+    desk_icons_layout();
+    desk_save();
+}
+
 static void on_dicon(lv_event_t *e)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
     lv_event_code_t c = lv_event_get_code(e);
-    if (c == LV_EVENT_PRESSED) { icon_select(i); return; }
+    lv_obj_t *o = lv_event_get_current_target_obj(e);
+    lv_indev_t *in = lv_indev_active();
+    if (c == LV_EVENT_PRESSED) {
+        icon_select(i);
+        s_drag_on = s_dragged = false;
+        if (in) lv_indev_get_point(in, &s_drag_start);
+        s_drag_org.x = lv_obj_get_x(o); s_drag_org.y = lv_obj_get_y(o);
+        return;
+    }
+    if (c == LV_EVENT_PRESSING && in) {
+        lv_point_t p;
+        lv_indev_get_point(in, &p);
+        int dx = p.x - s_drag_start.x, dy = p.y - s_drag_start.y;
+        if (!s_drag_on && dx * dx + dy * dy < PT(6) * PT(6)) return;
+        if (!s_drag_on) { s_drag_on = s_dragged = true; s_icon_tap = -1; wm_menu_close(); }
+        lv_obj_set_pos(o, s_drag_org.x + dx, s_drag_org.y + dy);
+        return;
+    }
+    if ((c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) && s_drag_on) {
+        s_drag_on = false;
+        icon_drop(i);
+        return;
+    }
     if (c == LV_EVENT_LONG_PRESSED) {
+        if (s_drag_on) return;
         s_icon_tap = -1;
         if (s_icons[i].context) {
             lv_point_t p;
-            lv_indev_get_point(lv_indev_active(), &p);
+            lv_indev_get_point(in, &p);
             s_icons[i].context(s_icons[i].arg, p.x, p.y);
         }
         return;
     }
-    if (c != LV_EVENT_SHORT_CLICKED) return;
+    if (c != LV_EVENT_SHORT_CLICKED || s_dragged) return;
     if (s_icon_tap == i && lv_tick_elaps(s_icon_tap_ms) < 450) {
         s_icon_tap = -1;
         plat_sound("open");
@@ -1119,19 +1399,17 @@ static void on_desk(lv_event_t *e) { if (lv_event_get_target_obj(e) == s_desk ||
 
 static void desk_icons_build(void)
 {
-    int y = MENU_PT + 8, x = ui_screen_w() - 78;
+    if (!s_desk_loaded) { s_desk_loaded = true; desk_load(); }
     for (int i = 0; i < s_icons_n; i++) {
-        bool trash = !strcmp(s_icons[i].icon, "trash");
-        int iy = trash ? ui_screen_h() - 58 : y;
         lv_obj_t *c = lv_obj_create(s_desk);
         lv_obj_remove_style_all(c);
-        lv_obj_set_pos(c, PT(x), PT(iy));
         lv_obj_set_size(c, PT(76), LV_SIZE_CONTENT);
         lv_obj_set_layout(c, LV_LAYOUT_FLEX);
         lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(c, PT(2), 0);
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(c, LV_OBJ_FLAG_PRESS_LOCK);
         lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_event_cb(c, on_dicon, LV_EVENT_ALL, (void *)(intptr_t)i);
         lv_obj_t *ic = wm_icon(c, s_icons[i].icon, 32);
@@ -1143,18 +1421,7 @@ static void desk_icons_build(void)
         lv_obj_set_style_pad_hor(lab, PT(2), 0);
         s_icon_objs[i] = c;
         if (s_icon_hidden[i]) lv_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
-        if (!trash) y += 54;
-    }
-}
-
-/* the column down the right edge, without gaps for hidden icons; the Trash stays at the bottom */
-static void desk_icons_layout(void)
-{
-    int y = MENU_PT + 8, x = ui_screen_w() - 78;
-    for (int i = 0; i < s_icons_n; i++) {
-        if (!s_icon_objs[i] || !strcmp(s_icons[i].icon, "trash") || s_icon_hidden[i]) continue;
-        lv_obj_set_pos(s_icon_objs[i], PT(x), PT(y));
-        y += 54;
+        if (s_winlayer) lv_obj_move_to_index(c, (int32_t)i);   /* rebuilt: back under the windows */
     }
 }
 
@@ -1175,7 +1442,7 @@ void wm_desktop_icon(const char *label, const char *icon, void (*open)(void *), 
 }
 void wm_desktop_icon_ex(const char *label, const char *icon, void (*open)(void *), void *arg, void (*context)(void *, int, int))
 {
-    if (s_icons_n < MAX_ICONS) s_icons[s_icons_n++] = (dicon_t){ label, icon, open, arg, context };
+    if (s_icons_n < MAX_ICONS) s_icons[s_icons_n++] = (dicon_t){ label, icon, open, arg, context, false };
 }
 
 /* ---- keys ----------------------------------------------------------------------------------- */
@@ -1212,12 +1479,11 @@ bool wm_key(uint32_t key, uint8_t mods)
 }
 
 /* ---- wallpaper ------------------------------------------------------------------------------ */
-static uint16_t s_tile_px[8 * 8];
-static lv_image_dsc_t s_tile = {
-    .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = 8, .h = 8, .stride = 16 },
-    .data_size = sizeof s_tile_px,
-    .data = (const uint8_t *)s_tile_px,
-};
+/* The 8 px pattern repeated over a 128 px tile: LVGL draws a tiled background one tile at a time, and
+ * an 8 px tile made a full-screen redraw about 14,000 image draws (half a second) and each strip of a
+ * drag outline over a hundred. */
+#define TILE_PX 128
+static lv_draw_buf_t *s_tile;
 static int s_wall;
 static void pic_apply(void);
 int wm_wallpaper(void) { return s_wall; }
@@ -1228,18 +1494,24 @@ void wm_set_wallpaper(int idx)
     s_wall = idx;
     uint32_t b = base[idx];
     uint16_t c0 = rgb565(b), hi = rgb565(b + 0x0e0e0e), lo = rgb565(b - 0x0a0a0a);
-    for (int y = 0; y < 8; y++)
-        for (int x = 0; x < 8; x++) {
-            uint16_t v = c0;
-            if (idx == 1) v = (x == 1 && y == 1) ? hi : (x == 5 && y == 5) ? lo : c0;   /* weave dots */
-            else if (idx == 2) v = ((x + y) % 4 == 0) ? hi : c0;                         /* diagonal */
-            else if (idx == 3) v = (x == 0 || y == 0) ? hi : c0;                         /* bench grid */
-            s_tile_px[y * 8 + x] = v;
-        }
     lv_obj_set_style_bg_color(s_desk, lv_color_hex(b), 0);
-    if (idx == 0) lv_obj_set_style_bg_image_src(s_desk, NULL, 0);
-    else {
-        lv_obj_set_style_bg_image_src(s_desk, &s_tile, 0);
+    lv_obj_set_style_bg_image_src(s_desk, NULL, 0);
+    if (!s_tile) s_tile = lv_draw_buf_create(TILE_PX, TILE_PX, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
+    if (idx != 0 && s_tile) {
+        for (int y = 0; y < TILE_PX; y++) {
+            uint16_t *row = (uint16_t *)(s_tile->data + (size_t)y * s_tile->header.stride);
+            for (int x = 0; x < TILE_PX; x++) {
+                int px = x & 7, py = y & 7;
+                uint16_t v = c0;
+                if (idx == 1) v = (px == 1 && py == 1) ? hi : (px == 5 && py == 5) ? lo : c0;   /* weave dots */
+                else if (idx == 2) v = ((px + py) % 4 == 0) ? hi : c0;                        /* diagonal */
+                else if (idx == 3) v = (px == 0 || py == 0) ? hi : c0;                        /* bench grid */
+                row[x] = v;
+            }
+        }
+        lv_draw_buf_flush_cache(s_tile, NULL);
+        lv_image_cache_drop(s_tile);                         /* same buffer, new pixels */
+        lv_obj_set_style_bg_image_src(s_desk, s_tile, 0);
         lv_obj_set_style_bg_image_tiled(s_desk, true, 0);
     }
     lv_obj_invalidate(s_desk);
@@ -1368,9 +1640,15 @@ bool wm_set_desktop_picture(const char *path, int mode, char *err, size_t n)
 /* ---- init ----------------------------------------------------------------------------------- */
 static void desktop_build(void)
 {
-    s_stripe_px[0] = rgb565(0xfafafa);
-    s_stripe_px[1] = rgb565(0x8c8c8c);
-    s_stripe_px[2] = rgb565(C_FACE);
+    if (!s_stripe) {
+        s_stripe = lv_draw_buf_create(STRIPE_W, STRIPE_H, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
+        const uint16_t c[3] = { rgb565(0xfafafa), rgb565(0x8c8c8c), rgb565(C_FACE) };
+        for (int y = 0; s_stripe && y < STRIPE_H; y++) {
+            uint16_t *row = (uint16_t *)(s_stripe->data + (size_t)y * s_stripe->header.stride);
+            for (int x = 0; x < STRIPE_W; x++) row[x] = c[y % 3];
+        }
+        if (s_stripe) lv_draw_buf_flush_cache(s_stripe, NULL);
+    }
     lv_obj_t *scr = lv_screen_active();
     lv_obj_clean(scr);
     lv_obj_clean(lv_layer_top());
@@ -1379,6 +1657,7 @@ static void desktop_build(void)
     s_desk = plain_px(scr, 0, 0, PT(ui_screen_w()), PT(ui_screen_h()), C_DESK);
     lv_obj_add_flag(s_desk, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(s_desk, on_desk, LV_EVENT_PRESSED, NULL);
+    s_winlayer = NULL;
     desk_icons_build();
     desk_icons_layout();
     s_winlayer =plain_px(s_desk, 0, 0, PT(ui_screen_w()), PT(ui_screen_h()), 0);

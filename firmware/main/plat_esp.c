@@ -83,7 +83,8 @@ void plat_set_volume(int percent) { sound_set_volume(percent); }
 
 void plat_sound(const char *event)
 {
-    if (plat_setting_get("sounds", 1)) sound_play(event);
+    /* the volume sample plays even with system sounds off: it's how you hear the new level */
+    if (!strcmp(event, "volume") || plat_setting_get("sounds", 1)) sound_play(event);
 }
 
 static const plat_volume_t VOLS[] = {

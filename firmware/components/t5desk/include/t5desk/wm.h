@@ -2,6 +2,7 @@
 /* Window manager: OS 9-style windows on a desktop with a menubar, pull-down menus, alerts,
  * a control strip, desktop icons and touch lock. Everything runs on the UI task. */
 #include <stdbool.h>
+#include <stddef.h>
 #include "lvgl.h"
 
 typedef struct wm_win wm_win_t;
@@ -72,6 +73,10 @@ lv_obj_t *wm_fullscreen_begin(void);
 void wm_fullscreen_end(void);
 bool wm_fullscreen(void);
 bool wm_showing(wm_win_t *w);               /* its contents are on screen: not collapsed, hidden or a closed pop-up */
+/* Memory each app's open windows hold (its objects, styles, texts and image buffers), one entry per
+ * app name, in window order. Returns the count. */
+typedef struct { const char *app; size_t bytes; int windows; } wm_app_mem_t;
+int wm_app_memory(wm_app_mem_t *out, int max);
 void wm_list(void (*each)(const char *app, const char *title, bool active, void *arg), void *arg);   /* open windows, back to front */
 
 /* System menu (the logo): wm_set_system_menu replaces it (items copied; icons and submenus
@@ -109,6 +114,11 @@ void wm_desktop_icon(const char *label, const char *icon, void (*open)(void *), 
 /* Show or hide a desktop icon by its label (removable volumes come and go). */
 void wm_desktop_icon_show(const char *label, bool show);
 /* ...with a contextual menu on long-press: context(arg, x_px, y_px) calls wm_context_menu. */
+/* App icons on the desktop: added from the Applications window (in the first free cell), removed by
+ * their menu or by dropping them on the Trash. */
+bool wm_desktop_has_app(const char *app_id);
+bool wm_desktop_add_app(const char *app_id);
+void wm_desktop_remove_app(const char *app_id);
 void wm_desktop_icon_ex(const char *label, const char *icon, void (*open)(void *), void *arg, void (*context)(void *arg, int x, int y));
 
 /* Keys that reach the window manager (from the keyboard driver, on the UI task).

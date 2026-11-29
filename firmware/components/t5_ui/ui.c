@@ -595,7 +595,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     (void)indev;
     static bool was_down;
     t5_touch_state_t st;
-    if (t5_touch_read(&st) == T5_OK && st.count) {
+    if (t5_touch_read_latched(&st) == T5_OK && st.count) {   /* Bench OS: quick taps aren't lost */
         int32_t x, y;
         t5_rot_from_panel(s_rot, st.p[0].x, st.p[0].y, &x, &y);
         data->point.x = x;

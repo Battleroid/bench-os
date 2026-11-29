@@ -34,6 +34,8 @@ static t5_i2c_dev_t *s_dev;
 static t5_panel_t s_kind;
 static uint8_t s_max_reports = ST_MAX_REPORTS;
 static t5_touch_state_t s_state;
+static t5_touch_state_t s_last_down;   /* Bench OS: the last press, until something reads it */
+static bool s_unread_down;
 static t5_touch_info_t s_info;
 static t5_mutex_t s_lock;
 static bool s_mirror_x, s_mirror_y;
@@ -127,6 +129,7 @@ static void publish(const t5_touch_state_t *st)
 {
     t5_mutex_lock(s_lock);
     s_state = *st;
+    if (st->count) { s_last_down = *st; s_unread_down = true; }
     s_info.samples++;
     t5_mutex_unlock(s_lock);
     if (s_activity) {
@@ -223,6 +226,20 @@ t5_err_t t5_touch_read(t5_touch_state_t *out)
     }
     t5_mutex_lock(s_lock);
     *out = s_state;
+    t5_mutex_unlock(s_lock);
+    return T5_OK;
+}
+
+/* Bench OS: for the UI's pointer. A press it hasn't read yet is reported once even if the finger
+ * has already lifted, so a quick tap during a slow UI frame still arrives as press, then release. */
+t5_err_t t5_touch_read_latched(t5_touch_state_t *out)
+{
+    if (!s_dev || !out) {
+        return T5_ERR_STATE;
+    }
+    t5_mutex_lock(s_lock);
+    *out = (s_state.count == 0 && s_unread_down) ? s_last_down : s_state;
+    s_unread_down = false;
     t5_mutex_unlock(s_lock);
     return T5_OK;
 }
