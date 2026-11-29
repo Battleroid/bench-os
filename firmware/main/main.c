@@ -9,6 +9,9 @@
 #include "t5_display/t5_display.h"
 #include "t5_input/t5_touch.h"
 #include "t5_storage/t5_storage.h"
+#include "t5_camera/camera.h"
+#include "t5_usb/usb.h"
+#include "t5_ui/plane.h"
 #include "t5_time/t5_time.h"
 #include "t5_ui/t5_ui.h"
 #include "t5desk/app.h"
@@ -42,19 +45,47 @@ static void chord_on_ui(void *p)
     wm_key(c->key, c->mods);
     free(c);
 }
-static void key_event(const t5kbd_event_t *ev, void *arg)
+/* Chords always go to the window manager; while a menu or alert is open, so do the keys that
+ * drive it (Esc, Enter, arrows). Everything else types into the focused field. */
+static bool key_event(const t5kbd_event_t *ev, void *arg)
 {
     (void)arg;
     console_key_event(ev);
-    if (!ev->down || !ev->key) return;
+    if (!ev->key) return false;
     bool chord = ev->mods & (T5KBD_MOD_CTRL | T5KBD_MOD_ALT);
-    if (chord || ev->key == LV_KEY_ESC) {
-        chord_t *c = malloc(sizeof *c);
-        if (!c) return;
-        c->key = ev->key;
-        c->mods = ev->mods;
-        if (t5_ui_async(chord_on_ui, c) != T5_OK) free(c);
-    }
+    uint32_t k = ev->key;
+    bool nav = k == LV_KEY_ESC || k == LV_KEY_ENTER || k == LV_KEY_UP || k == LV_KEY_DOWN || k == LV_KEY_LEFT || k == LV_KEY_RIGHT;
+    if (!chord && !(nav && wm_modal())) return false;
+    if (!ev->down) return true;
+    chord_t *c = malloc(sizeof *c);
+    if (!c) return true;
+    c->key = k;
+    c->mods = ev->mods;
+    if (t5_ui_async(chord_on_ui, c) != T5_OK) free(c);
+    return true;
+}
+
+/* Camera host hooks, as tab5os's board_media.c. */
+static int media_rotation(void) { return (int)t5_ui_rotation() * 90; }
+static void media_ui_call(void (*fn)(void *), void *arg)
+{
+    if (t5_ui_on_ui_task()) { fn(arg); return; }
+    t5_ui_lock();
+    fn(arg);
+    t5_ui_unlock();
+}
+static void media_wire(void)
+{
+    const t5_camera_host_t host = {
+        .rotation_deg = media_rotation,
+        .on_ui_task = t5_ui_on_ui_task,
+        .lend_ram = t5_ui_lend_internal,
+        .reclaim_ram = t5_ui_reclaim_internal,
+        .ui_call = media_ui_call,
+        .plane_show = t5_ui_plane_create,
+    };
+    t5_camera_set_host(&host);
+    t5_ui_reserve_internal();
 }
 
 void app_main(void)
@@ -67,6 +98,10 @@ void app_main(void)
     step("panel", t5_bsp_panel_probe());
     step("display", t5_display_init());
     step("touch", t5_touch_init());
+    /* Camera and USB host (lifted from tab5os). The camera's encoder borrows the UI's internal
+     * draw block, so that's reserved before the UI starts. */
+    media_wire();                /* the camera itself starts when an app first opens it */
+    step("usb", t5_usb_init());
     step("ui", t5_ui_init());
     step("rotation 270", t5_ui_set_rotation(T5_ROT_270));   /* right way up above the keyboard */
     sound_init();

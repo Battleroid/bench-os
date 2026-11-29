@@ -2,7 +2,9 @@
 //   stats   frame rate, render time, free internal RAM and PSRAM (one line)
 //   shot    screenshot: "SHOT <w> <h>", base64 RGB565 lines, "SHOT END" (tools/shot.py)
 //   keys    toggle logging of keyboard events
+#include <dirent.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
 #include "esp_console.h"
@@ -13,6 +15,9 @@
 #include "t5_ui/t5_ui.h"
 #include "t5kbd.h"
 #include "t5desk/wm.h"
+#include "t5desk/rec.h"
+#include "t5desk/app.h"
+#include "t5desk/lrt.h"
 #include "t5_time/t5_time.h"
 #include <time.h>
 #include "freertos/FreeRTOS.h"
@@ -177,6 +182,121 @@ static int cmd_keys(int argc, char **argv)
 
 static int cmd_kbd(int argc, char **argv) { (void)argc; (void)argv; t5kbd_debug(); return 0; }
 
+/* rec start [INTERVAL_MS] [CHANNEL_ID ...] | rec stop | rec   (data recorder to /sd/logs) */
+typedef struct { int argc; char **argv; } rec_args_t;
+static void rec_ui(void *p)
+{
+    rec_args_t *a = p;
+    if (a->argc >= 2 && !strcmp(a->argv[1], "start")) {
+        rec_cfg_t c = { 0 };
+        if (a->argc >= 3) c.interval_ms = (uint32_t)atoi(a->argv[2]);
+        for (int i = 3; i < a->argc && c.n < REC_MAX_CH; i++) snprintf(c.ch[c.n++], sizeof c.ch[0], "%s", a->argv[i]);
+        rec_start(&c);
+    } else if (a->argc >= 2 && !strcmp(a->argv[1], "stop")) rec_stop();
+}
+/* lua [-p none|all|sensors,gpio,i2c,files] [-m KB] CODE: run code as a throwaway app (its folder is
+ * /data/apps/serial); print goes to the serial port, then "LUA END ok" or the error. */
+static void lua_out(void *ctx, const char *t) { (void)ctx; printf("LUA> %s\n", t); }
+static void lua_end(void *ctx, const char *err) { (void)ctx; printf("LUA END %s\n", err ? err : "ok"); }
+typedef struct { const char *code; uint32_t perms; int mem; bool ok; } luacmd_t;
+static void lua_ui(void *p)
+{
+    luacmd_t *c = p;
+    lrt_cfg_t cfg = { .name = "serial", .dir = "/data/apps/serial", .source = c->code, .chunkname = "serial", .perms = c->perms,
+                      .mem_kb = c->mem, .print = lua_out, .ended = lua_end };
+    c->ok = lrt_start(&cfg) != NULL;
+}
+static int cmd_lua(int argc, char **argv)
+{
+    luacmd_t c = { .perms = LP_ALL };
+    int i = 1;
+    for (; i + 1 < argc && argv[i][0] == '-'; i += 2) {
+        if (!strcmp(argv[i], "-m")) c.mem = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "-p")) {
+            const char *s = argv[i + 1];
+            c.perms = !strcmp(s, "all") ? LP_ALL : 0;
+            if (strstr(s, "sensors")) c.perms |= LP_SENSORS;
+            if (strstr(s, "gpio")) c.perms |= LP_GPIO;
+            if (strstr(s, "i2c")) c.perms |= LP_I2C;
+            if (strstr(s, "files")) c.perms |= LP_FILES;
+            if (strstr(s, "uart")) c.perms |= LP_UART;
+        }
+    }
+    if (i >= argc) { printf("usage: lua [-p PERMS] [-m KB] CODE\n"); return 1; }
+    c.code = argv[i];
+    t5_ui_sync(lua_ui, &c, 3000);
+    if (!c.ok) printf("LUA END couldn't start\n");
+    return 0;
+}
+
+/* launch DIR: start a Lua app package (asks for permissions on screen the first time) */
+static void launch_ui(void *p) { lrt_launch(p); }
+static int cmd_launch(int argc, char **argv)
+{
+    if (argc < 2) { printf("usage: launch /data/apps/NAME\n"); return 1; }
+    char dir[160];
+    snprintf(dir, sizeof dir, "%s", argv[1]);
+    t5_ui_sync(launch_ui, dir, 3000);
+    printf("LAUNCH %s\n", dir);
+    return 0;
+}
+
+/* ls PATH: names and sizes in a folder */
+static int cmd_ls(int argc, char **argv)
+{
+    const char *p = argc > 1 ? argv[1] : "/sd";
+    DIR *d = opendir(p);
+    if (!d) { printf("LS cannot open %s\n", p); return 1; }
+    struct dirent *de;
+    while ((de = readdir(d))) {
+        char f[300];
+        struct stat st;
+        snprintf(f, sizeof f, "%s/%s", p, de->d_name);
+        if (stat(f, &st) == 0) printf("%10ld %s%s\n", (long)st.st_size, de->d_name, S_ISDIR(st.st_mode) ? "/" : "");
+    }
+    closedir(d);
+    printf("LS END\n");
+    return 0;
+}
+
+/* open APP [ARG]: open an app as the system menu would (testing) */
+typedef struct { char id[32], arg[96]; bool has_arg; } open_t;
+static void open_ui(void *p) { open_t *o = p; printf("OPEN %s %s\n", o->id, app_open(o->id, o->has_arg ? o->arg : NULL) ? "ok" : "unknown app"); }
+static int cmd_open(int argc, char **argv)
+{
+    if (argc < 2) { printf("usage: open APP [ARG]\n"); return 1; }
+    open_t o = { 0 };
+    snprintf(o.id, sizeof o.id, "%s", argv[1]);
+    if (argc > 2) { snprintf(o.arg, sizeof o.arg, "%s", argv[2]); o.has_arg = true; }
+    t5_ui_sync(open_ui, &o, 3000);
+    return 0;
+}
+
+/* head PATH [LINES]: print the start of a file (logs, settings) */
+static int cmd_head(int argc, char **argv)
+{
+    if (argc < 2) { printf("usage: head PATH [LINES]\n"); return 1; }
+    FILE *f = fopen(argv[1], "r");
+    if (!f) { printf("HEAD cannot open %s\n", argv[1]); return 1; }
+    int n = argc > 2 ? atoi(argv[2]) : 10;
+    char line[256];
+    while (n-- > 0 && fgets(line, sizeof line, f)) fputs(line, stdout);
+    fclose(f);
+    printf("HEAD END\n");
+    return 0;
+}
+
+static int cmd_rec(int argc, char **argv)
+{
+    rec_args_t a = { argc, argv };
+    t5_ui_sync(rec_ui, &a, 2000);
+    rec_status_t st;
+    rec_status(&st);
+    printf("REC %s path=%s rows=%lu ch=%d bytes=%llu every=%lums err=\"%s\"\n", st.active ? "on" : "off", st.path[0] ? st.path : "-",
+           (unsigned long)st.rows, st.channels, (unsigned long long)st.bytes, (unsigned long)st.interval_ms, st.error);
+    return st.error[0] ? 1 : 0;
+}
+
 void console_key_event(const t5kbd_event_t *ev)
 {
     if (!s_log_keys) return;
@@ -199,6 +319,12 @@ void console_start(void)
         { .command = "chord", .help = "send Ctrl+KEY to the window manager", .func = cmd_chord },
         { .command = "date", .help = "show or set the clock: date YYYY-MM-DD HH:MM [TZ]", .func = cmd_date },
         { .command = "keys", .help = "toggle keyboard event logging", .func = cmd_keys },
+        { .command = "lua", .help = "run Lua: lua [-p none|all|gpio,...] [-m KB] CODE", .func = cmd_lua },
+        { .command = "launch", .help = "start a Lua app: launch /data/apps/NAME", .func = cmd_launch },
+        { .command = "ls", .help = "list a folder: ls PATH", .func = cmd_ls },
+        { .command = "open", .help = "open an app: open APP [ARG]", .func = cmd_open },
+        { .command = "head", .help = "print a file's first lines: head PATH [LINES]", .func = cmd_head },
+        { .command = "rec", .help = "data recorder: rec start [MS] [CH...] | rec stop | rec", .func = cmd_rec },
     };
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) esp_console_cmd_register(&cmds[i]);
     t5_ui_sync(inj_create, NULL, 1000);

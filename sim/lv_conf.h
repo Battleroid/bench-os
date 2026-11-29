@@ -26,3 +26,4 @@
 #define LV_BUILD_EXAMPLES 0
 #define LV_BUILD_DEMOS 0
 #endif
+#define LV_USE_LODEPNG 1

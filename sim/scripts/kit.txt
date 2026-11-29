@@ -1,0 +1,16 @@
+# M4.5 kit walkthrough (2x scale, screen pixels)
+wait 300
+shot k01-desktop
+tap 30 20
+shot k02-system-menu
+tap 1200 600
+open about
+press 1200 20
+move 1150 80
+shot k03-app-menu-drag
+release
+tap 1200 600
+tap 15 700
+shot k04-strip-volume
+tap 1200 600
+tap 2 2

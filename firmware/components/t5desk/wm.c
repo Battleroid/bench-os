@@ -1,57 +1,41 @@
-// Window manager: desktop, windows, menubar, pull-down menus, alerts, control strip,
-// desktop icons, wallpaper, touch lock and shortcuts. Portable (LVGL + plat.h).
+// Window manager: desktop, windows, pop-up windows (tabs along the bottom), alerts, the
+// control strip, desktop icons, wallpaper, touch lock and shortcuts. Menus live in menu.c.
+// Portable (LVGL + plat.h).
 #include <stdio.h>
 #include <string.h>
 #include "t5desk/app.h"
 #include "t5desk/plat.h"
+#include "t5desk/rec.h"
 #include "t5desk/theme.h"
+#include "t5desk/widgets.h"
 #include "t5desk/wm.h"
+#include "wm_priv.h"
 
-#define TB_PT     22      /* title bar */
-#define BOX_PT    15      /* title-bar boxes */
-#define FRAME_PT  4       /* face around the content */
-#define INFO_PT   15      /* item-count strip */
-#define MENU_PT   20      /* menubar */
-#define STRIP_PT  14      /* control strip */
-#define GROW_PT   12
-#define MAX_SYS   16
 #define MAX_ICONS 12
-#define MENU_WINDOW 1000
+#define TAB_PT    STRIP_PT
+#define C_PRESS_BG 0x8c8c8c
 
-#define MOD_CTRL  0x04
-
-struct wm_win {
-    lv_obj_t *obj, *tb, *title, *stripe_l, *stripe_r, *bclose, *bzoom, *bcoll, *info, *content, *grow;
-    wm_win_cfg_t cfg;
-    char title_s[64], info_s[96];
-    int x, y, w, h;                 /* points, normal (unzoomed) geometry */
-    bool collapsed, zoomed;
-    wm_win_t *next;
-};
-
-static lv_obj_t *s_desk, *s_winlayer, *s_outline, *s_menubar, *s_menus_row, *s_clock, *s_appname, *s_lockbadge;
-static lv_obj_t *s_strip, *s_strip_lock, *s_strip_vol, *s_strip_sd;
-static lv_obj_t *s_pull_blocker, *s_alert_blocker, *s_lock_blocker, *s_lock_toast;
-static wm_win_t *s_wins;
+lv_obj_t *s_desk, *s_winlayer;
+wm_win_t *s_wins;
+static lv_obj_t *s_outline, *s_tablayer;
+static lv_obj_t *s_strip, *s_strip_mods, *s_strip_rec_dot, *s_strip_handle;
+static lv_obj_t *s_alert_blocker, *s_lock_blocker, *s_lock_toast;
 static int s_cascade;
 static bool s_locked, s_strip_open = true;
 static int s_volume = 60;
 
-typedef struct { const char *label; void (*fn)(void *); void *arg; } sys_item_t;
-static sys_item_t s_sys[MAX_SYS];
-static int s_sys_n;
-typedef struct { const char *label, *icon; void (*open)(void *); void *arg; } dicon_t;
+typedef struct { const char *label, *icon; void (*open)(void *); void *arg; void (*context)(void *, int, int); } dicon_t;
 static dicon_t s_icons[MAX_ICONS];
 static int s_icons_n;
 
 static wm_alert_cb_t s_alert_cb;
 static void *s_alert_arg;
-static int s_alert_default;
+static int s_alert_default, s_alert_cancel;
 
-static void menubar_refresh(void);
+static void tabs_layout(void);
 
 /* ---- helpers ---------------------------------------------------------------------------- */
-static lv_obj_t *plain_px(lv_obj_t *parent, int x, int y, int w, int h, uint32_t bg)
+lv_obj_t *wm__plain(lv_obj_t *parent, int x, int y, int w, int h, uint32_t bg)
 {
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_remove_style_all(o);
@@ -63,6 +47,7 @@ static lv_obj_t *plain_px(lv_obj_t *parent, int x, int y, int w, int h, uint32_t
     lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);    /* opt in where a part should take touches */
     return o;
 }
+#define plain_px wm__plain
 
 /* 1 x 3 pinstripe tile: highlight, shadow, face. */
 static uint16_t s_stripe_px[3];
@@ -73,12 +58,22 @@ static lv_image_dsc_t s_stripe = {
 };
 static uint16_t rgb565(uint32_t c) { return ((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F); }
 
-static wm_win_t *win_of(lv_obj_t *o)
+wm_win_t *wm__win_of(lv_obj_t *o)
 {
     while (o && lv_obj_get_parent(o) != s_winlayer) o = lv_obj_get_parent(o);
     if (!o) return NULL;
     for (wm_win_t *w = s_wins; w; w = w->next) if (w->obj == o) return w;
     return NULL;
+}
+#define win_of wm__win_of
+
+bool wm__visible(wm_win_t *w) { return w && !w->closing && !w->hidden && !(w->popup && !w->popped); }
+
+static void win_apply_visibility(wm_win_t *w)
+{
+    if (wm__visible(w)) lv_obj_remove_flag(w->obj, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(w->obj, LV_OBJ_FLAG_HIDDEN);
+    if (w->tab) { if (w->hidden || w->closing) lv_obj_add_flag(w->tab, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(w->tab, LV_OBJ_FLAG_HIDDEN); }
 }
 
 /* ---- title-bar boxes -------------------------------------------------------------------- */
@@ -126,6 +121,8 @@ static void box_draw(lv_event_t *e)
     }
 }
 
+static void box_press(lv_event_t *e) { (void)e; plat_sound("press"); }
+
 static lv_obj_t *box_make(lv_obj_t *tb, int kind, lv_event_cb_t cb, wm_win_t *w)
 {
     lv_obj_t *b = lv_obj_create(tb);
@@ -135,6 +132,7 @@ static lv_obj_t *box_make(lv_obj_t *tb, int kind, lv_event_cb_t cb, wm_win_t *w)
     lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_ext_click_area(b, PT(7));          /* about a 29 pt hit square */
     lv_obj_add_event_cb(b, box_draw, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)kind);
+    lv_obj_add_event_cb(b, box_press, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, w);
     return b;
 }
@@ -169,6 +167,13 @@ static void geometry_px(wm_win_t *w, int *x, int *y, int *ww, int *hh)
         *x = 0; *y = PT(MENU_PT);
         *ww = PT(ui_screen_w());
         *hh = PT(ui_screen_h() - MENU_PT - STRIP_PT);   /* stops above the control strip */
+    } else if (w->popup) {
+        /* a pop-up window rises from its tab at the bottom of the screen */
+        int sw = ui_screen_w(), sh = ui_screen_h(), h = LV_MIN(w->h, sh - MENU_PT - TAB_PT - 4);
+        *ww = PT(w->w);
+        *x = PT(LV_CLAMP(0, w->tab_x - 12, sw - w->w));
+        *hh = PT(h);
+        *y = PT(sh - h);
     } else {
         *x = PT(w->x); *y = PT(w->y); *ww = PT(w->w); *hh = PT(w->h);
     }
@@ -213,8 +218,11 @@ static void win_layout(wm_win_t *w)
         lv_obj_remove_flag(w->content, LV_OBJ_FLAG_HIDDEN);
         if (w->info) lv_obj_remove_flag(w->info, LV_OBJ_FLAG_HIDDEN);
         if (w->grow) {
-            lv_obj_remove_flag(w->grow, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_set_pos(w->grow, inner - PT(GROW_PT), hh - 2 * l - PT(GROW_PT));
+            if (w->popup) lv_obj_add_flag(w->grow, LV_OBJ_FLAG_HIDDEN);
+            else {
+                lv_obj_remove_flag(w->grow, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_set_pos(w->grow, inner - PT(GROW_PT), hh - 2 * l - PT(GROW_PT));
+            }
         }
     }
     if (w->cfg.on_resize && !w->collapsed) w->cfg.on_resize(w, PX2PT(cw), PX2PT(ch));
@@ -230,33 +238,48 @@ wm_win_t *wm_active(void)
 {
     int n = lv_obj_get_child_count(s_winlayer);
     for (int i = n - 1; i >= 0; i--) {
-        lv_obj_t *o = lv_obj_get_child(s_winlayer, i);
-        if (!lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return win_of(o);
+        wm_win_t *w = win_of(lv_obj_get_child(s_winlayer, i));
+        if (wm__visible(w)) return w;
     }
     return NULL;
 }
 
 void wm_focus(wm_win_t *w)
 {
-    if (!w) return;
+    if (!w || w->closing) return;
     wm_win_t *was = wm_active();
+    if (w->hidden) wm__show_app(w->cfg.app_name, true);
     lv_obj_move_foreground(w->obj);
     for (wm_win_t *o = s_wins; o; o = o->next) win_set_active_look(o, o == w);
-    if (was != w) menubar_refresh();
+    if (was != w) wm__menubar_refresh();
 }
 
 static void focus_top(void)
 {
     wm_win_t *a = wm_active();
     for (wm_win_t *o = s_wins; o; o = o->next) win_set_active_look(o, o == a);
-    menubar_refresh();
+    wm__menubar_refresh();
+}
+
+void wm__show_app(const char *app, bool show)
+{
+    for (wm_win_t *w = s_wins; w; w = w->next) {
+        if (w->closing) continue;
+        bool mine = app && w->cfg.app_name && !strcmp(w->cfg.app_name, app);
+        if (!mine) continue;
+        w->hidden = !show;
+        win_apply_visibility(w);
+    }
+    focus_top();
 }
 
 /* Any press inside a window brings it forward (indev-level, so contents needn't bubble). */
 static void indev_pressed(lv_event_t *e)
 {
     (void)e;
-    wm_win_t *w = win_of(lv_indev_get_active_obj());
+    lv_obj_t *o = lv_indev_get_active_obj();
+    wm__balloon_check(o);
+    wm_win_t *w = win_of(o);
     if (w) wm_focus(w);
 }
 
@@ -268,6 +291,7 @@ static uint32_t s_tap_ms;
 
 static void outline_show(int x, int y, int w, int h)
 {
+    if (lv_obj_has_flag(s_outline, LV_OBJ_FLAG_HIDDEN)) plat_sound("drag");
     lv_obj_set_pos(s_outline, x, y);
     lv_obj_set_size(s_outline, w, h);
     lv_obj_remove_flag(s_outline, LV_OBJ_FLAG_HIDDEN);
@@ -296,16 +320,25 @@ static void on_title(lv_event_t *e)
     } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
         if (!lv_obj_has_flag(s_outline, LV_OBJ_FLAG_HIDDEN)) {
             lv_obj_add_flag(s_outline, LV_OBJ_FLAG_HIDDEN);
+            plat_sound("drop");
             int nx = PX2PT(lv_obj_get_x(s_outline)), ny = PX2PT(lv_obj_get_y(s_outline));
+            /* dropping the title bar on the bottom edge turns it into a pop-up window */
+            if (!w->popup && PX2PT(p.y) > ui_screen_h() - TAB_PT) {
+                w->x = LV_CLAMP(0, nx, ui_screen_w() - w->w);
+                wm__set_popup(w, true);
+                s_tap_w = NULL;
+                return;
+            }
+            if (w->popup) { wm__set_popup(w, false); }
             nx = LV_CLAMP(40 - w->w, nx, ui_screen_w() - 40);       /* keep 40 pt of title bar reachable */
-            ny = LV_CLAMP(MENU_PT, ny, ui_screen_h() - TB_PT);
+            ny = LV_CLAMP(MENU_PT, ny, ui_screen_h() - TB_PT - TAB_PT);
             w->x = nx; w->y = ny;
             win_layout(w);
             s_tap_w = NULL;
             return;
         }
         if (c == LV_EVENT_RELEASED) {
-            if (s_tap_w == w && lv_tick_elaps(s_tap_ms) < 400) { s_tap_w = NULL; wm_toggle_collapse(w); }
+            if (s_tap_w == w && lv_tick_elaps(s_tap_ms) < 400) { s_tap_w = NULL; if (plat_setting_get("dblcoll", 1)) wm_toggle_collapse(w); }
             else { s_tap_w = w; s_tap_ms = lv_tick_get(); }
         }
     }
@@ -322,6 +355,7 @@ static void on_grow(lv_event_t *e)
     int minw = PT(w->cfg.min_w ? w->cfg.min_w : 160), minh = PT(w->cfg.min_h ? w->cfg.min_h : 80);
     if (c == LV_EVENT_PRESSED) {
         wm_focus(w);
+        plat_sound("press");
         if (w->zoomed) { w->zoomed = false; win_layout(w); }
         s_start = p;
         s_ox = lv_obj_get_x(w->obj); s_oy = lv_obj_get_y(w->obj);
@@ -332,6 +366,7 @@ static void on_grow(lv_event_t *e)
     } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
         if (lv_obj_has_flag(s_outline, LV_OBJ_FLAG_HIDDEN)) return;
         lv_obj_add_flag(s_outline, LV_OBJ_FLAG_HIDDEN);
+        plat_sound("drop");
         w->w = PX2PT(lv_obj_get_width(s_outline));
         w->h = PX2PT(lv_obj_get_height(s_outline));
         win_layout(w);
@@ -341,6 +376,99 @@ static void on_grow(lv_event_t *e)
 static void on_close_box(lv_event_t *e) { wm_close(lv_event_get_user_data(e)); }
 static void on_zoom_box(lv_event_t *e) { wm_toggle_zoom(lv_event_get_user_data(e)); }
 static void on_coll_box(lv_event_t *e) { wm_toggle_collapse(lv_event_get_user_data(e)); }
+
+/* ---- pop-up windows: a tab along the bottom of the screen ---------------------------------- */
+static void tab_draw(lv_event_t *e)
+{
+    lv_obj_t *t = lv_event_get_target_obj(e);
+    lv_layer_t *l = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords(t, &a);
+    int bw = ui_line(), h = ui_hair();
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_opa = LV_OPA_COVER;
+    d.bg_color = lv_color_hex(C_HI);
+    lv_area_t r = { a.x1 + bw, a.y1 + bw, a.x2 - bw - PT(4), a.y1 + bw + h - 1 };
+    lv_draw_rect(l, &d, &r);
+    r = (lv_area_t){ a.x1 + bw, a.y1 + bw, a.x1 + bw + h - 1, a.y2 };
+    lv_draw_rect(l, &d, &r);
+}
+static void on_tab(lv_event_t *e)
+{
+    wm_win_t *w = lv_event_get_user_data(e);
+    w->popped = !w->popped;
+    tabs_layout();
+    win_layout(w);
+    win_apply_visibility(w);
+    plat_sound(w->popped ? "open" : "close");
+    if (w->popped) wm_focus(w); else focus_top();
+}
+static void tab_build(wm_win_t *w)
+{
+    lv_obj_t *t = plain_px(s_tablayer, 0, 0, 10, PT(TAB_PT), C_FACE);
+    lv_obj_set_width(t, LV_SIZE_CONTENT);
+    lv_obj_set_style_border_color(t, lv_color_hex(C_INK), 0);
+    lv_obj_set_style_border_width(t, ui_line(), 0);
+    lv_obj_set_style_border_side(t, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT, 0);
+    lv_obj_set_style_radius(t, PT(4), 0);
+    lv_obj_set_style_pad_left(t, PT(6), 0);
+    lv_obj_set_style_pad_right(t, PT(10), 0);
+    lv_obj_set_layout(t, LV_LAYOUT_FLEX);
+    lv_obj_set_flex_flow(t, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(t, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(t, PT(5), 0);
+    lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(t, PT(2));
+    const char *icon = "doc";
+    for (int i = 0; i < app_count(); i++) { const app_t *a = app_at(i); if (a && w->cfg.app_name && !strcmp(a->name, w->cfg.app_name)) icon = a->icon; }
+    lv_obj_t *ic = wm_icon(t, icon, 16);
+    lv_obj_remove_flag(ic, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *lb = ui_label(t, w->title_s, T5F_UI, C_INK);
+    lv_obj_set_style_max_width(lb, PT(150), 0);
+    lv_label_set_long_mode(lb, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_add_event_cb(t, tab_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    lv_obj_add_event_cb(t, on_tab, LV_EVENT_CLICKED, w);
+    ui_sounds(t);
+    w->tab = t;
+}
+static void tabs_layout(void)
+{
+    /* tabs sit side by side from the right, left of the Trash */
+    int x = ui_screen_w() - 86;
+    for (wm_win_t *w = s_wins; w; w = w->next) {
+        if (!w->tab || w->closing) continue;
+        lv_obj_update_layout(w->tab);
+        int tw = PX2PT(lv_obj_get_width(w->tab));
+        x -= tw + 2;
+        w->tab_x = LV_MAX(0, x);
+        if (!w->popped) lv_obj_set_pos(w->tab, PT(w->tab_x), PT(ui_screen_h() - TAB_PT));
+    }
+    /* an open pop-up window rises from the bottom edge, its tab riding on its top */
+    for (wm_win_t *w = s_wins; w; w = w->next) {
+        if (!w->popup || !w->popped) continue;
+        win_layout(w);
+        lv_obj_set_pos(w->tab, lv_obj_get_x(w->obj) + PT(12), lv_obj_get_y(w->obj) - PT(TAB_PT) + ui_line());
+    }
+}
+void wm__set_popup(wm_win_t *w, bool popup)
+{
+    if (w->popup == popup) return;
+    w->popup = popup;
+    w->zoomed = w->collapsed = false;
+    if (popup) { tab_build(w); w->popped = false; }
+    else {
+        if (w->tab) { lv_obj_delete(w->tab); w->tab = NULL; }
+        w->popped = false;
+        w->y = LV_MIN(w->y, ui_screen_h() - w->h - TAB_PT - 4);
+        if (w->y < MENU_PT + 4) w->y = MENU_PT + 4;
+    }
+    tabs_layout();
+    win_layout(w);
+    win_apply_visibility(w);
+    plat_sound("collapse");
+    if (wm__visible(w)) wm_focus(w); else focus_top();
+}
 
 /* ---- windows ------------------------------------------------------------------------------ */
 wm_win_t *wm_window(const wm_win_cfg_t *cfg)
@@ -355,7 +483,7 @@ wm_win_t *wm_window(const wm_win_cfg_t *cfg)
         w->y = MENU_PT + 8 + 14 * (s_cascade % 6);
         s_cascade++;
     } else { w->x = cfg->x; w->y = cfg->y; }
-    int sw = ui_screen_w(), sh = ui_screen_h();
+    int sw = ui_screen_w(), sh = ui_screen_h() - TAB_PT;
     if (w->w > sw - 8) w->w = sw - 8;
     if (w->h > sh - MENU_PT - 4) w->h = sh - MENU_PT - 4;
     if (w->x + w->w > sw) w->x = LV_MAX(0, sw - w->w);
@@ -400,25 +528,27 @@ wm_win_t *wm_window(const wm_win_cfg_t *cfg)
     win_layout(w);
     if (w->grow) lv_obj_move_foreground(w->grow);
     wm_focus(w);
-    menubar_refresh();
+    wm__menubar_refresh();
     plat_sound("open");
     return w;
 }
 
 lv_obj_t *wm_content(wm_win_t *w) { return w->content; }
 void *wm_user(wm_win_t *w) { return w->cfg.user; }
+void wm_set_user(wm_win_t *w, void *user) { w->cfg.user = user; }
 void wm_content_size(wm_win_t *w, int *wp, int *hp)
 {
     lv_obj_update_layout(w->content);
     if (wp) *wp = PX2PT(lv_obj_get_width(w->content));
     if (hp) *hp = PX2PT(lv_obj_get_height(w->content));
 }
-int wm_count(void) { int n = 0; for (wm_win_t *w = s_wins; w; w = w->next) n++; return n; }
+int wm_count(void) { int n = 0; for (wm_win_t *w = s_wins; w; w = w->next) if (!w->closing) n++; return n; }
 
 void wm_set_title(wm_win_t *w, const char *t)
 {
     snprintf(w->title_s, sizeof w->title_s, "%s", t);
     lv_label_set_text(w->title, w->title_s);
+    if (w->tab) { lv_label_set_text(lv_obj_get_child(w->tab, 1), w->title_s); tabs_layout(); }
     win_layout(w);
 }
 
@@ -436,21 +566,43 @@ static void close_now(void *p)
     for (wm_win_t **pp = &s_wins; *pp; pp = &(*pp)->next) if (*pp == w) { *pp = w->next; found = true; break; }
     if (!found) return;
     if (w->cfg.on_close) w->cfg.on_close(w);
+    if (w->tab) lv_obj_delete(w->tab);
     lv_obj_delete(w->obj);
     lv_free(w);
+    tabs_layout();
     focus_top();
 }
 
 void wm_close(wm_win_t *w)
 {
-    if (!w || lv_obj_has_flag(w->obj, LV_OBJ_FLAG_HIDDEN)) return;
-    lv_obj_add_flag(w->obj, LV_OBJ_FLAG_HIDDEN);
+    if (!w || w->closing) return;
+    w->closing = true;
+    win_apply_visibility(w);
     plat_sound("close");
     lv_async_call(close_now, w);     /* never delete an object inside its own event */
 }
 
+void wm_fit_height(wm_win_t *w)
+{
+    lv_obj_update_layout(w->content);
+    int bottom = 0;
+    uint32_t n = lv_obj_get_child_count(w->content);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *c = lv_obj_get_child(w->content, i);
+        bottom = LV_MAX(bottom, lv_obj_get_y(c) + lv_obj_get_height(c));
+    }
+    int cur = lv_obj_get_height(w->content);
+    w->h += PX2PT(bottom - cur) + 2;
+    /* stay on screen: move up first, then shrink */
+    int room = ui_screen_h() - TAB_PT - 2;
+    if (w->h > room - MENU_PT - 2) w->h = room - MENU_PT - 2;
+    if (w->y + w->h > room) w->y = LV_MAX(MENU_PT + 2, room - w->h);
+    win_layout(w);
+}
+
 void wm_toggle_collapse(wm_win_t *w)
 {
+    if (w->popup) return;
     w->collapsed = !w->collapsed;
     plat_sound("collapse");
     win_layout(w);
@@ -458,283 +610,11 @@ void wm_toggle_collapse(wm_win_t *w)
 
 void wm_toggle_zoom(wm_win_t *w)
 {
+    if (w->popup) wm__set_popup(w, false);
     w->zoomed = !w->zoomed;
     w->collapsed = false;
     plat_sound("click");
     win_layout(w);
-}
-
-/* ---- pull-down menus ---------------------------------------------------------------------- */
-typedef struct { void (*fn)(void *); void *arg; } call_t;
-static call_t s_pending;
-
-static void pull_close(void)
-{
-    if (s_pull_blocker) { lv_obj_delete(s_pull_blocker); s_pull_blocker = NULL; }
-    if (!s_menus_row) return;
-    uint32_t n = lv_obj_get_child_count(s_menus_row);
-    for (uint32_t i = 0; i < n; i++) {
-        lv_obj_t *t = lv_obj_get_child(s_menus_row, i);
-        lv_obj_set_style_bg_opa(t, LV_OPA_TRANSP, 0);
-        lv_obj_t *l = lv_obj_get_child(t, 0);
-        if (l && lv_obj_check_type(l, &lv_label_class)) lv_obj_set_style_text_color(l, lv_color_hex(C_INK), 0);
-    }
-}
-
-static void run_pending(void *p)
-{
-    (void)p;
-    call_t c = s_pending;
-    s_pending.fn = NULL;
-    if (c.fn) c.fn(c.arg);
-}
-
-static void defer(void (*fn)(void *), void *arg)
-{
-    pull_close();
-    plat_sound("click");
-    s_pending.fn = fn;
-    s_pending.arg = arg;
-    lv_async_call(run_pending, NULL);
-}
-
-static void on_item(lv_event_t *e) { const wm_item_t *it = lv_event_get_user_data(e); defer(it->fn, it->arg); }
-static void on_sys_item(lv_event_t *e) { sys_item_t *it = lv_event_get_user_data(e); defer(it->fn, it->arg); }
-static void on_blocker(lv_event_t *e) { (void)e; pull_close(); }
-
-static lv_obj_t *menu_row(lv_obj_t *menu, const char *label, const char *shortcut, bool disabled)
-{
-    lv_obj_t *r = lv_obj_create(menu);
-    lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_hor(r, PT(12), 0);
-    lv_obj_set_style_pad_ver(r, PT(2), 0);
-    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_layout(r, LV_LAYOUT_FLEX);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, PT(18), 0);
-    lv_obj_t *l = ui_label(r, label, T5F_UI, disabled ? 0x9a9a9a : C_INK);
-    if (shortcut && *shortcut) ui_label(r, shortcut, T5F_META, C_INK2);
-    if (disabled) lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
-    else {
-        lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_style_bg_color(r, lv_color_hex(C_SEL), LV_STATE_PRESSED);
-        lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
-        lv_obj_set_style_text_color(l, lv_color_hex(C_HI), LV_STATE_PRESSED);
-    }
-    return r;
-}
-
-static lv_obj_t *pull_open(lv_obj_t *title_obj)
-{
-    pull_close();
-    s_pull_blocker = plain_px(lv_layer_top(), 0, 0, PT(ui_screen_w()), PT(ui_screen_h()), 0);
-    lv_obj_set_style_bg_opa(s_pull_blocker, LV_OPA_TRANSP, 0);
-    lv_obj_add_flag(s_pull_blocker, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(s_pull_blocker, on_blocker, LV_EVENT_PRESSED, NULL);
-    lv_obj_set_style_bg_opa(title_obj, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(title_obj, lv_color_hex(C_SEL), 0);
-    lv_obj_t *tl = lv_obj_get_child(title_obj, 0);
-    if (tl && lv_obj_check_type(tl, &lv_label_class)) lv_obj_set_style_text_color(tl, lv_color_hex(C_HI), 0);
-    lv_area_t a;
-    lv_obj_get_coords(title_obj, &a);
-    /* hard drop shadow, then the menu itself */
-    lv_obj_t *shadow = plain_px(s_pull_blocker, a.x1 + PT(2), PT(MENU_PT) + PT(2), 10, 10, C_INK);
-    lv_obj_set_style_bg_opa(shadow, LV_OPA_40, 0);
-    lv_obj_t *m = lv_obj_create(s_pull_blocker);
-    lv_obj_remove_style_all(m);
-    lv_obj_set_style_bg_color(m, lv_color_hex(C_MENU), 0);
-    lv_obj_set_style_bg_opa(m, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(m, lv_color_hex(C_INK), 0);
-    lv_obj_set_style_border_width(m, ui_line(), 0);
-    lv_obj_set_style_pad_ver(m, PT(3), 0);
-    lv_obj_set_size(m, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_min_width(m, PT(150), 0);
-    lv_obj_set_layout(m, LV_LAYOUT_FLEX);
-    lv_obj_set_flex_flow(m, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(m, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(m, LV_OBJ_FLAG_CLICKABLE);       /* taps between rows stay in the menu */
-    lv_obj_set_pos(m, a.x1, PT(MENU_PT) - ui_hair());
-    lv_obj_set_user_data(m, shadow);
-    return m;
-}
-
-static void pull_finish(lv_obj_t *m)
-{
-    lv_obj_update_layout(m);
-    lv_obj_t *shadow = lv_obj_get_user_data(m);
-    lv_obj_set_size(shadow, lv_obj_get_width(m), lv_obj_get_height(m));
-}
-
-static void menu_sep(lv_obj_t *m)
-{
-    lv_obj_t *s = plain_px(m, 0, 0, 10, ui_hair(), 0xa0a0a0);
-    lv_obj_set_width(s, LV_PCT(100));
-    lv_obj_set_style_margin_ver(s, PT(2), 0);
-}
-
-/* Menus every window gets when it brings none of its own. */
-static void act_close(void *a) { (void)a; wm_close(wm_active()); }
-static void act_close_all(void *a) { (void)a; for (wm_win_t *w = s_wins; w; w = w->next) wm_close(w); }
-static void act_zoom(void *a) { (void)a; if (wm_active()) wm_toggle_zoom(wm_active()); }
-static void act_collapse(void *a) { (void)a; if (wm_active()) wm_toggle_collapse(wm_active()); }
-static void act_lock(void *a) { (void)a; wm_set_touch_lock(true); }
-static const wm_item_t DEF_FILE[] = { { "Close window", "Ctrl W", act_close, NULL, false },
-                                      { "Close all windows", NULL, act_close_all, NULL, false } };
-static const wm_item_t DEF_EDIT[] = { { "Undo", "Ctrl U", NULL, NULL, true }, { NULL, NULL, NULL, NULL, false },
-                                      { "Cut", "Ctrl X", NULL, NULL, true }, { "Copy", "Ctrl C", NULL, NULL, true },
-                                      { "Paste", "Ctrl V", NULL, NULL, true } };
-static const wm_item_t DEF_VIEW[] = { { "Zoom window", "Ctrl Z", act_zoom, NULL, false },
-                                      { "Collapse window", "Ctrl M", act_collapse, NULL, false },
-                                      { NULL, NULL, NULL, NULL, false },
-                                      { "Lock touch", "Ctrl L", act_lock, NULL, false } };
-static const wm_menu_t DEF_MENUS[] = { { "File", DEF_FILE, 2 }, { "Edit", DEF_EDIT, 5 }, { "View", DEF_VIEW, 4 } };
-
-static const wm_menu_t *menus_of(wm_win_t *w, int *n)
-{
-    if (w && w->cfg.menu_count) { *n = w->cfg.menu_count; return w->cfg.menus; }
-    *n = 3;
-    return DEF_MENUS;
-}
-
-static void on_window_item(lv_event_t *e)
-{
-    wm_win_t *w = lv_event_get_user_data(e);
-    pull_close();
-    plat_sound("click");
-    for (wm_win_t *o = s_wins; o; o = o->next)
-        if (o == w) { if (w->collapsed) wm_toggle_collapse(w); wm_focus(w); }
-}
-
-static void on_menu_title(lv_event_t *e)
-{
-    lv_obj_t *t = lv_event_get_current_target_obj(e);
-    intptr_t idx = (intptr_t)lv_event_get_user_data(e);
-    plat_sound("click");
-    lv_obj_t *m = pull_open(t);
-    wm_win_t *w = wm_active();
-    if (idx < 0) {                      /* system menu */
-        for (int i = 0; i < s_sys_n; i++) {
-            lv_obj_t *r = menu_row(m, s_sys[i].label, NULL, false);
-            lv_obj_add_event_cb(r, on_sys_item, LV_EVENT_CLICKED, &s_sys[i]);
-        }
-    } else if (idx == MENU_WINDOW) {
-        int n = lv_obj_get_child_count(s_winlayer), shown = 0;
-        for (int i = n - 1; i >= 0; i--) {
-            wm_win_t *o = win_of(lv_obj_get_child(s_winlayer, i));
-            if (!o || lv_obj_has_flag(o->obj, LV_OBJ_FLAG_HIDDEN)) continue;
-            char b[80];
-            snprintf(b, sizeof b, "%s%s", o == w ? "\xe2\x80\xa2 " : "   ", o->title_s);
-            lv_obj_t *r = menu_row(m, b, NULL, false);
-            lv_obj_add_event_cb(r, on_window_item, LV_EVENT_CLICKED, o);
-            shown++;
-        }
-        if (!shown) menu_row(m, "No windows", NULL, true);
-    } else {
-        int nm;
-        const wm_menu_t *menus = menus_of(w, &nm);
-        if (idx < nm) {
-            const wm_menu_t *mn = &menus[idx];
-            for (int i = 0; i < mn->count; i++) {
-                const wm_item_t *it = &mn->items[i];
-                if (!it->label) { menu_sep(m); continue; }
-                bool off = it->disabled || !it->fn;
-                lv_obj_t *r = menu_row(m, it->label, it->shortcut, off);
-                if (!off) lv_obj_add_event_cb(r, on_item, LV_EVENT_CLICKED, (void *)it);
-            }
-        }
-    }
-    pull_finish(m);
-}
-
-static lv_obj_t *menu_title(const char *text, intptr_t idx, bool logo)
-{
-    lv_obj_t *t = lv_obj_create(s_menus_row);
-    lv_obj_remove_style_all(t);
-    lv_obj_set_size(t, LV_SIZE_CONTENT, PT(MENU_PT) - ui_line());
-    lv_obj_set_style_pad_hor(t, PT(7), 0);
-    lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(t, LV_OBJ_FLAG_SCROLLABLE);
-    if (logo) {
-        lv_obj_set_width(t, PT(31));
-        lv_obj_t *lg = wm_icon(t, "bench", 16);      /* Bench OS logo opens the system menu */
-        lv_obj_remove_flag(lg, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_center(lg);
-    } else {
-        lv_obj_t *l = ui_label(t, text, T5F_UI, C_INK);
-        lv_obj_center(l);
-    }
-    lv_obj_add_event_cb(t, on_menu_title, LV_EVENT_PRESSED, (void *)idx);
-    return t;
-}
-
-static void menubar_refresh(void)
-{
-    if (!s_menus_row) return;
-    lv_obj_clean(s_menus_row);
-    menu_title(NULL, -1, true);
-    wm_win_t *w = wm_active();
-    int nm;
-    const wm_menu_t *menus = menus_of(w, &nm);
-    for (int i = 0; i < nm; i++) menu_title(menus[i].title, i, false);
-    menu_title("Window", MENU_WINDOW, false);
-    lv_label_set_text(s_appname, w && w->cfg.app_name ? w->cfg.app_name : "Desktop");
-}
-
-static void clock_tick(lv_timer_t *t)
-{
-    (void)t;
-    if (!s_clock) return;
-    char b[24];
-    plat_time_text(b, sizeof b);
-    lv_label_set_text(s_clock, b);
-}
-
-static void menubar_build(void)
-{
-    s_menubar = plain_px(lv_layer_top(), 0, 0, PT(ui_screen_w()), PT(MENU_PT), C_BAR);
-    lv_obj_set_style_border_side(s_menubar, LV_BORDER_SIDE_BOTTOM, 0);
-    lv_obj_set_style_border_color(s_menubar, lv_color_hex(C_INK), 0);
-    lv_obj_set_style_border_width(s_menubar, ui_line(), 0);
-    lv_obj_add_flag(s_menubar, LV_OBJ_FLAG_CLICKABLE);
-    s_menus_row = lv_obj_create(s_menubar);
-    lv_obj_remove_style_all(s_menus_row);
-    lv_obj_set_size(s_menus_row, LV_SIZE_CONTENT, PT(MENU_PT) - ui_line());
-    lv_obj_set_layout(s_menus_row, LV_LAYOUT_FLEX);
-    lv_obj_set_flex_flow(s_menus_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_menus_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(s_menus_row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(s_menus_row, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *right = lv_obj_create(s_menubar);
-    lv_obj_remove_style_all(right);
-    lv_obj_set_size(right, LV_SIZE_CONTENT, PT(MENU_PT) - ui_line());
-    lv_obj_align(right, LV_ALIGN_TOP_RIGHT, 0, 0);
-    lv_obj_set_layout(right, LV_LAYOUT_FLEX);
-    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(right, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(right, PT(10), 0);
-    lv_obj_remove_flag(right, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(right, LV_OBJ_FLAG_CLICKABLE);
-    s_lockbadge = ui_label(right, "\xe2\x96\xa0 touch locked", T5F_META, C_DOWN);
-    lv_obj_add_flag(s_lockbadge, LV_OBJ_FLAG_HIDDEN);
-    s_clock = ui_label(right, "--:--", T5F_UI, C_INK);
-    lv_obj_t *app = lv_obj_create(right);
-    lv_obj_remove_style_all(app);
-    lv_obj_set_size(app, LV_SIZE_CONTENT, LV_PCT(100));
-    lv_obj_set_style_bg_color(app, lv_color_hex(0xcfcfcf), 0);
-    lv_obj_set_style_bg_opa(app, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_side(app, LV_BORDER_SIDE_LEFT, 0);
-    lv_obj_set_style_border_color(app, lv_color_hex(C_SH), 0);
-    lv_obj_set_style_border_width(app, ui_hair(), 0);
-    lv_obj_set_style_pad_hor(app, PT(9), 0);
-    lv_obj_remove_flag(app, LV_OBJ_FLAG_CLICKABLE);
-    s_appname = ui_label(app, "Desktop", T5F_UI, C_INK);
-    lv_obj_center(s_appname);
-    static lv_timer_t *t;
-    if (!t) t = lv_timer_create(clock_tick, 1000, NULL);
-    clock_tick(NULL);
-    menubar_refresh();
 }
 
 /* ---- alerts ------------------------------------------------------------------------------- */
@@ -744,48 +624,92 @@ static void alert_done(int idx)
     void *arg = s_alert_arg;
     s_alert_cb = NULL;
     if (s_alert_blocker) { lv_obj_delete_async(s_alert_blocker); s_alert_blocker = NULL; }
-    plat_sound("click");
     if (cb) cb(idx, arg);
 }
 
 static void on_alert_btn(lv_event_t *e) { alert_done((int)(intptr_t)lv_event_get_user_data(e)); }
 
-static void caution_draw(lv_event_t *e)
+static void alert_icon_draw(lv_event_t *e)
 {
     lv_obj_t *o = lv_event_get_target_obj(e);
+    int kind = (int)(intptr_t)lv_event_get_user_data(e);
     lv_layer_t *layer = lv_event_get_layer(e);
     lv_area_t a;
     lv_obj_get_coords(o, &a);
-    lv_draw_triangle_dsc_t t;
-    lv_draw_triangle_dsc_init(&t);
-    t.color = lv_color_hex(0xffd23f);
-    t.p[0] = (lv_point_precise_t){ (a.x1 + a.x2) / 2, a.y1 };
-    t.p[1] = (lv_point_precise_t){ a.x2, a.y2 };
-    t.p[2] = (lv_point_precise_t){ a.x1, a.y2 };
-    lv_draw_triangle(layer, &t);
-    lv_draw_line_dsc_t l;
-    lv_draw_line_dsc_init(&l);
-    l.color = lv_color_hex(C_INK);
-    l.width = ui_line();
-    l.p1 = t.p[0]; l.p2 = t.p[1]; lv_draw_line(layer, &l);
-    l.p1 = t.p[1]; l.p2 = t.p[2]; lv_draw_line(layer, &l);
-    l.p1 = t.p[2]; l.p2 = t.p[0]; lv_draw_line(layer, &l);
-    int cx = (a.x1 + a.x2) / 2, h = a.y2 - a.y1;
-    l.width = PT(3);
-    l.p1 = (lv_point_precise_t){ cx, a.y1 + h * 35 / 100 };
-    l.p2 = (lv_point_precise_t){ cx, a.y1 + h * 66 / 100 };
-    lv_draw_line(layer, &l);
-    l.p1 = (lv_point_precise_t){ cx, a.y1 + h * 79 / 100 };
-    l.p2 = (lv_point_precise_t){ cx, a.y1 + h * 84 / 100 };
-    lv_draw_line(layer, &l);
+    int w = a.x2 - a.x1, h = a.y2 - a.y1, cx = (a.x1 + a.x2) / 2, l = ui_line();
+    lv_draw_line_dsc_t ln;
+    lv_draw_line_dsc_init(&ln);
+    ln.color = lv_color_hex(C_INK);
+    ln.width = l;
+    lv_draw_rect_dsc_t r;
+    lv_draw_rect_dsc_init(&r);
+    if (kind == WM_CAUTION) {
+        lv_draw_triangle_dsc_t t;
+        lv_draw_triangle_dsc_init(&t);
+        t.color = lv_color_hex(0xffd23f);
+        t.p[0] = (lv_point_precise_t){ cx, a.y1 };
+        t.p[1] = (lv_point_precise_t){ a.x2, a.y2 };
+        t.p[2] = (lv_point_precise_t){ a.x1, a.y2 };
+        lv_draw_triangle(layer, &t);
+        ln.p1 = t.p[0]; ln.p2 = t.p[1]; lv_draw_line(layer, &ln);
+        ln.p1 = t.p[1]; ln.p2 = t.p[2]; lv_draw_line(layer, &ln);
+        ln.p1 = t.p[2]; ln.p2 = t.p[0]; lv_draw_line(layer, &ln);
+        ln.width = PT(3);
+        ln.p1 = (lv_point_precise_t){ cx, a.y1 + h * 35 / 100 };
+        ln.p2 = (lv_point_precise_t){ cx, a.y1 + h * 66 / 100 };
+        lv_draw_line(layer, &ln);
+        ln.p1 = (lv_point_precise_t){ cx, a.y1 + h * 78 / 100 };
+        ln.p2 = (lv_point_precise_t){ cx, a.y1 + h * 85 / 100 };
+        lv_draw_line(layer, &ln);
+    } else if (kind == WM_STOP) {
+        /* octagon from two overlapping rounded squares, white bar across */
+        r.bg_opa = LV_OPA_COVER;
+        r.bg_color = lv_color_hex(C_DOWN);
+        r.border_color = lv_color_hex(C_INK);
+        r.border_width = l;
+        r.border_opa = LV_OPA_COVER;
+        r.radius = w * 30 / 100;
+        lv_draw_rect(layer, &r, &a);
+        r.border_width = 0;
+        r.radius = 0;
+        r.bg_color = lv_color_hex(C_HI);
+        lv_area_t bar = { a.x1 + w / 5, a.y1 + h * 42 / 100, a.x2 - w / 5, a.y1 + h * 58 / 100 };
+        lv_draw_rect(layer, &r, &bar);
+    } else {
+        /* note: a speech balloon with an "i" */
+        r.bg_opa = LV_OPA_COVER;
+        r.bg_color = lv_color_hex(C_HI);
+        r.border_color = lv_color_hex(C_INK);
+        r.border_width = l;
+        r.border_opa = LV_OPA_COVER;
+        r.radius = PT(6);
+        lv_area_t b = { a.x1, a.y1, a.x2, a.y1 + h * 72 / 100 };
+        lv_draw_rect(layer, &r, &b);
+        lv_draw_triangle_dsc_t t;
+        lv_draw_triangle_dsc_init(&t);
+        t.color = lv_color_hex(C_HI);
+        t.p[0] = (lv_point_precise_t){ a.x1 + w / 4, b.y2 - l };
+        t.p[1] = (lv_point_precise_t){ a.x1 + w / 2, b.y2 - l };
+        t.p[2] = (lv_point_precise_t){ a.x1 + w / 5, a.y2 };
+        lv_draw_triangle(layer, &t);
+        ln.p1 = (lv_point_precise_t){ a.x1 + w / 4, b.y2 }; ln.p2 = t.p[2]; lv_draw_line(layer, &ln);
+        ln.p1 = (lv_point_precise_t){ a.x1 + w / 2, b.y2 }; lv_draw_line(layer, &ln);
+        r.border_width = 0;
+        r.radius = 0;
+        r.bg_color = lv_color_hex(C_SEL);
+        lv_area_t dot = { cx - PT(2), a.y1 + PT(4), cx + PT(1), a.y1 + PT(7) };
+        lv_draw_rect(layer, &r, &dot);
+        lv_area_t stem = { cx - PT(2), a.y1 + PT(10), cx + PT(1), b.y2 - PT(4) };
+        lv_draw_rect(layer, &r, &stem);
+    }
 }
 
-void wm_alert(const char *title, const char *message, const char *const *buttons, int count, int def,
-              wm_alert_cb_t cb, void *arg)
+void wm_alert_kind(int kind, const char *title, const char *message, const char *const *buttons, int count, int def,
+                   wm_alert_cb_t cb, void *arg)
 {
-    pull_close();
+    wm_menu_close();
     if (s_alert_blocker) lv_obj_delete(s_alert_blocker);
-    s_alert_cb = cb; s_alert_arg = arg; s_alert_default = def;
+    s_alert_cb = cb; s_alert_arg = arg; s_alert_default = def; s_alert_cancel = 0;
     s_alert_blocker = plain_px(lv_layer_top(), 0, 0, PT(ui_screen_w()), PT(ui_screen_h()), 0);
     lv_obj_set_style_bg_opa(s_alert_blocker, LV_OPA_TRANSP, 0);
     lv_obj_add_flag(s_alert_blocker, LV_OBJ_FLAG_CLICKABLE);
@@ -795,20 +719,20 @@ void wm_alert(const char *title, const char *message, const char *const *buttons
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
     ui_frame(box, C_INK);
     ui_bevel(box, false);
-    lv_obj_set_width(box, PT(LV_MIN(320, ui_screen_w() - 40)));
+    lv_obj_set_width(box, PT(LV_MIN(340, ui_screen_w() - 40)));
     lv_obj_set_height(box, LV_SIZE_CONTENT);
     lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
-    ui_flex(box, LV_FLEX_FLOW_ROW, 12, 12);
-    lv_obj_t *icon = ui_box(box, 0, 0, 32, 30, C_FACE);
+    ui_flex(box, LV_FLEX_FLOW_ROW, 14, 14);
+    lv_obj_t *icon = ui_box(box, 0, 0, 32, 32, C_FACE);
     lv_obj_set_style_bg_opa(icon, LV_OPA_TRANSP, 0);
-    lv_obj_add_event_cb(icon, caution_draw, LV_EVENT_DRAW_MAIN, NULL);
+    lv_obj_add_event_cb(icon, alert_icon_draw, LV_EVENT_DRAW_MAIN, (void *)(intptr_t)kind);
     lv_obj_t *col = lv_obj_create(box);
     lv_obj_remove_style_all(col);
     lv_obj_set_flex_grow(col, 1);
     lv_obj_set_height(col, LV_SIZE_CONTENT);
     ui_flex(col, LV_FLEX_FLOW_COLUMN, 6, 0);
     lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *t = ui_label(col, title, T5F_TITLE, C_INK);
+    lv_obj_t *t = ui_label(col, title, T5F_UI, C_INK);
     lv_obj_set_width(t, LV_PCT(100));
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
     if (message && *message) {
@@ -819,13 +743,25 @@ void wm_alert(const char *title, const char *message, const char *const *buttons
     lv_obj_t *row = lv_obj_create(col);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    ui_flex(row, LV_FLEX_FLOW_ROW, 14, 4);
+    ui_flex(row, LV_FLEX_FLOW_ROW, 12, 4);
+    lv_obj_set_style_pad_top(row, PT(8), 0);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
-    for (int i = 0; i < count; i++) ui_button(row, buttons[i], i == def, on_alert_btn, (void *)(intptr_t)i);
+    for (int i = 0; i < count; i++) {
+        lv_obj_t *b = ui_button(row, buttons[i], i == def, on_alert_btn, (void *)(intptr_t)i);
+        /* a third choice such as "Don't Save" sits apart on the left */
+        if (count == 3 && i == 0) lv_obj_set_style_margin_right(b, PT(30), 0);
+    }
+    if (count == 3) s_alert_cancel = 1;   /* Don't Save, Cancel, Save: Esc is Cancel */
     lv_obj_update_layout(box);
     lv_obj_center(box);
     plat_sound("alert");
+}
+
+void wm_alert(const char *title, const char *message, const char *const *buttons, int count, int def,
+              wm_alert_cb_t cb, void *arg)
+{
+    wm_alert_kind(count > 1 ? WM_CAUTION : WM_NOTE, title, message, buttons, count, def, cb, arg);
 }
 
 /* ---- touch lock --------------------------------------------------------------------------- */
@@ -847,18 +783,16 @@ static void on_lock_blocker(lv_event_t *e)
     }
 }
 
+void wm__lock_badge(bool on);
 void wm_set_touch_lock(bool on)
 {
     s_locked = on;
-    if (on) {
-        lv_obj_remove_flag(s_lock_blocker, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(s_lockbadge, LV_OBJ_FLAG_HIDDEN);
-    } else {
+    if (on) lv_obj_remove_flag(s_lock_blocker, LV_OBJ_FLAG_HIDDEN);
+    else {
         lv_obj_add_flag(s_lock_blocker, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_lockbadge, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_lock_toast, LV_OBJ_FLAG_HIDDEN);
     }
-    if (s_strip_lock) lv_label_set_text(lv_obj_get_child(s_strip_lock, 0), on ? "touch lock on" : "touch lock off");
+    wm__lock_badge(on);
     plat_sound("click");
 }
 bool wm_touch_locked(void) { return s_locked; }
@@ -880,108 +814,237 @@ static void lock_build(void)
     lv_obj_add_flag(s_lock_toast, LV_OBJ_FLAG_HIDDEN);
 }
 
-/* ---- control strip ------------------------------------------------------------------------ */
-static void sd_tick(lv_timer_t *t)
+/* ---- control strip: icon modules with pop-up menus, and a handle that folds it away -------- */
+enum { MOD_VOL, MOD_BRIGHT, MOD_LOCK, MOD_SD, MOD_REC, MOD_N };
+static const char *const MOD_ICON[MOD_N] = { "speaker", "bright", "lock", "sd", "recorder" };
+static int s_vol_level(void) { return (s_volume * 7 + 50) / 100; }
+
+static void mod_pick(int idx, void *arg)
 {
-    (void)t;
-    if (!s_strip_sd) return;
-    uint64_t tot, fr;
-    char b[40];
-    if (plat_volume_space("/sd", &tot, &fr)) snprintf(b, sizeof b, "sd %.1f gb free", fr / 1e9);
-    else snprintf(b, sizeof b, "no sd card");
-    lv_label_set_text(lv_obj_get_child(s_strip_sd, 0), b);
+    int mod = (int)(intptr_t)arg;
+    if (idx < 0) return;
+    if (mod == MOD_VOL) {
+        int lvls[] = { 7, 6, 5, 4, 3, 2, 1, -1, 0 };
+        if (idx > 8 || lvls[idx] < 0) return;
+        s_volume = lvls[idx] * 100 / 7;
+        plat_set_volume(s_volume);
+        plat_setting_set("volume", s_volume);
+        plat_sound("click");
+    } else if (mod == MOD_BRIGHT) {
+        if (idx > 4) { app_open("panels", "display"); return; }
+        int v = (5 - idx) * 20;
+        plat_set_brightness(v);
+        plat_setting_set("bright", v);
+    } else if (mod == MOD_LOCK) {
+        if (idx == 0) wm_set_touch_lock(true);
+        else if (idx == 2) app_open("panels", "touch");
+    } else if (mod == MOD_SD) {
+        if (idx == 2) app_open("files", "/sd");
+    } else if (mod == MOD_REC) {
+        if (idx == 3) { app_open("recorder", NULL); return; }
+        if (idx == 4) { app_open("files", "/sd/logs"); return; }
+        if (rec_active()) { if (idx == 1) rec_stop(); return; }
+        rec_cfg_t c = { 0 };
+        if (idx == 0) c.interval_ms = 1000;
+        else if (idx == 1) c.interval_ms = 10000;
+        else return;
+        if (!rec_start(&c)) {
+            rec_status_t st;
+            rec_status(&st);
+            static const char *const ok[] = { "OK" };
+            wm_alert_kind(WM_STOP, "Recording couldn't start.", st.error, ok, 1, 0, NULL, NULL);
+        }
+    }
 }
 
-static void vol_label(void)
+static void mod_event(lv_event_t *e)
 {
-    char b[16];
-    snprintf(b, sizeof b, s_volume ? "vol %d" : "muted", s_volume);
-    lv_label_set_text(lv_obj_get_child(s_strip_vol, 0), b);
+    lv_obj_t *m = lv_event_get_current_target_obj(e);
+    int mod = (int)(intptr_t)lv_event_get_user_data(e);
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c != LV_EVENT_PRESSED) { wm_menu_event(e); return; }
+    static char info[64];
+    wm_item_t it[10];
+    int n = 0;
+    memset(it, 0, sizeof it);
+    if (mod == MOD_VOL) {
+        static const char *const L[] = { "Volume 7", "Volume 6", "Volume 5", "Volume 4", "Volume 3", "Volume 2", "Volume 1" };
+        int cur = s_volume ? s_vol_level() : -1;
+        for (int i = 0; i < 7; i++) it[n++] = (wm_item_t){ .label = L[i], .checked = cur == 7 - i };
+        it[n++] = (wm_item_t){ 0 };
+        it[n++] = (wm_item_t){ .label = "Mute", .checked = s_volume == 0 };
+    } else if (mod == MOD_BRIGHT) {
+        static const char *const L[] = { "Brightness 5", "Brightness 4", "Brightness 3", "Brightness 2", "Brightness 1" };
+        int cur = (plat_setting_get("bright", 80) + 10) / 20;
+        for (int i = 0; i < 5; i++) it[n++] = (wm_item_t){ .label = L[i], .checked = cur == 5 - i };
+        it[n++] = (wm_item_t){ .label = "Display..." };
+    } else if (mod == MOD_LOCK) {
+        it[n++] = (wm_item_t){ .label = "Lock Touch", .shortcut = "Ctrl L" };
+        it[n++] = (wm_item_t){ 0 };
+        it[n++] = (wm_item_t){ .label = "Touch & Keyboard..." };
+    } else if (mod == MOD_SD) {
+        uint64_t tot, fr;
+        if (plat_volume_space("/sd", &tot, &fr)) snprintf(info, sizeof info, "microSD \xc2\xb7 %.1f GB free", fr / 1e9);
+        else snprintf(info, sizeof info, "No microSD card");
+        it[n++] = (wm_item_t){ .label = info, .disabled = true };
+        it[n++] = (wm_item_t){ 0 };
+        it[n++] = (wm_item_t){ .label = "Open microSD", .disabled = !strncmp(info, "No", 2) };
+    } else {
+        if (rec_active()) {
+            rec_status_t st;
+            rec_status(&st);
+            snprintf(info, sizeof info, "Recording \xc2\xb7 %lu rows", (unsigned long)st.rows);
+            it[n++] = (wm_item_t){ .label = info, .disabled = true };
+            it[n++] = (wm_item_t){ .label = "Stop Recording" };
+        } else {
+            it[n++] = (wm_item_t){ .label = "Record Sensors Every Second" };
+            it[n++] = (wm_item_t){ .label = "Record Every 10 Seconds" };
+        }
+        it[n++] = (wm_item_t){ 0 };
+        it[n++] = (wm_item_t){ .label = "Recorder..." };
+        it[n++] = (wm_item_t){ .label = "Open Logs Folder" };
+    }
+    wm_popup_menu(m, it, n, -1, mod_pick, (void *)(intptr_t)mod);
 }
-static void on_strip_lock(lv_event_t *e) { (void)e; wm_set_touch_lock(!s_locked); }
-static void on_strip_vol(lv_event_t *e)
+
+static void strip_rec_changed(void)
 {
-    (void)e;
-    static const int steps[] = { 0, 30, 60, 100 };
-    int i = 0;
-    while (i < 4 && steps[i] < s_volume) i++;
-    s_volume = steps[(i + 1) % 4];
-    plat_set_volume(s_volume);
-    plat_setting_set("volume", s_volume);
-    vol_label();
-    plat_sound("click");
+    if (!s_strip_rec_dot) return;
+    if (rec_active()) lv_obj_remove_flag(s_strip_rec_dot, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_strip_rec_dot, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void handle_draw(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_target_obj(e);
+    lv_layer_t *l = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    int t = ui_hair(), cx = (a.x1 + a.x2) / 2 - PT(1);
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_opa = LV_OPA_COVER;
+    for (int k = -1; k <= 1; k++) {       /* three ridges */
+        int x = cx + k * 3 * t;
+        d.bg_color = lv_color_hex(C_SH);
+        lv_area_t r = { x, a.y1 + PT(5), x + t - 1, a.y2 - PT(5) };
+        lv_draw_rect(l, &d, &r);
+        d.bg_color = lv_color_hex(C_HI);
+        r.x1 += t; r.x2 += t;
+        lv_draw_rect(l, &d, &r);
+    }
 }
 static void strip_layout(void)
 {
-    uint32_t n = lv_obj_get_child_count(s_strip);
-    for (uint32_t i = 1; i < n; i++) {
-        lv_obj_t *c = lv_obj_get_child(s_strip, i);
-        if (s_strip_open) lv_obj_remove_flag(c, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
-    }
+    if (s_strip_open) lv_obj_remove_flag(s_strip_mods, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s_strip_mods, LV_OBJ_FLAG_HIDDEN);
 }
-static void on_strip_tab(lv_event_t *e) { (void)e; s_strip_open = !s_strip_open; strip_layout(); plat_sound("collapse"); }
-
-static lv_obj_t *strip_seg(const char *text, lv_event_cb_t cb)
-{
-    lv_obj_t *s = lv_obj_create(s_strip);
-    lv_obj_remove_style_all(s);
-    lv_obj_set_size(s, LV_SIZE_CONTENT, LV_PCT(100));
-    lv_obj_set_style_pad_hor(s, PT(8), 0);
-    lv_obj_set_style_border_side(s, LV_BORDER_SIDE_RIGHT, 0);
-    lv_obj_set_style_border_color(s, lv_color_hex(C_SH), 0);
-    lv_obj_set_style_border_width(s, ui_hair(), 0);
-    lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_t *l = ui_label(s, text, T5F_META, C_INK);
-    lv_obj_center(l);
-    if (cb) {
-        lv_obj_add_flag(s, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_style_bg_color(s, lv_color_hex(C_SH), LV_STATE_PRESSED);
-        lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_STATE_PRESSED);
-        lv_obj_add_event_cb(s, cb, LV_EVENT_CLICKED, NULL);
-    } else lv_obj_remove_flag(s, LV_OBJ_FLAG_CLICKABLE);
-    return s;
-}
+static void on_strip_handle(lv_event_t *e) { (void)e; s_strip_open = !s_strip_open; strip_layout(); plat_sound("collapse"); }
 
 static void strip_build(void)
 {
-    s_strip = plain_px(s_desk, 0, 0, 10, PT(STRIP_PT), 0xd6d6d6);
+    s_strip = plain_px(s_desk, 0, 0, 10, PT(STRIP_PT), 0);
+    lv_obj_set_style_bg_opa(s_strip, LV_OPA_TRANSP, 0);
     lv_obj_set_size(s_strip, LV_SIZE_CONTENT, PT(STRIP_PT));
     lv_obj_align(s_strip, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    lv_obj_set_style_border_color(s_strip, lv_color_hex(C_INK), 0);
-    lv_obj_set_style_border_width(s_strip, ui_line(), 0);
-    lv_obj_set_style_border_side(s_strip, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_RIGHT, 0);
     lv_obj_set_layout(s_strip, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(s_strip, LV_FLEX_FLOW_ROW);
-    strip_seg("<>", on_strip_tab);
-    s_strip_lock = strip_seg(s_locked ? "touch lock on" : "touch lock off", on_strip_lock);
-    s_strip_vol = strip_seg("vol", on_strip_vol);
-    vol_label();
-    s_strip_sd = strip_seg("sd", NULL);
-    sd_tick(NULL);
-    static lv_timer_t *t;
-    if (!t) t = lv_timer_create(sd_tick, 10000, NULL);
+    s_strip_mods = plain_px(s_strip, 0, 0, 10, PT(STRIP_PT), 0xd6d6d6);
+    lv_obj_set_size(s_strip_mods, LV_SIZE_CONTENT, PT(STRIP_PT));
+    lv_obj_set_style_border_color(s_strip_mods, lv_color_hex(C_INK), 0);
+    lv_obj_set_style_border_width(s_strip_mods, ui_line(), 0);
+    lv_obj_set_style_border_side(s_strip_mods, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_layout(s_strip_mods, LV_LAYOUT_FLEX);
+    lv_obj_set_flex_flow(s_strip_mods, LV_FLEX_FLOW_ROW);
+    for (int i = 0; i < MOD_N; i++) {
+        lv_obj_t *m = plain_px(s_strip_mods, 0, 0, PT(28), LV_PCT(100), 0xd6d6d6);
+        lv_obj_set_style_bg_color(m, lv_color_hex(C_PRESS_BG), LV_STATE_PRESSED);
+        lv_obj_set_style_border_side(m, LV_BORDER_SIDE_RIGHT, 0);
+        lv_obj_set_style_border_color(m, lv_color_hex(C_SH), 0);
+        lv_obj_set_style_border_width(m, ui_hair(), 0);
+        lv_obj_add_flag(m, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(m, LV_OBJ_FLAG_PRESS_LOCK);
+        lv_obj_set_ext_click_area(m, PT(2));
+        ui_bevel(m, false);
+        lv_obj_t *ic = wm_icon(m, MOD_ICON[i], 16);
+        lv_obj_remove_flag(ic, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_center(ic);
+        static const lv_event_code_t codes[] = { LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST };
+        for (int k = 0; k < 4; k++) lv_obj_add_event_cb(m, mod_event, codes[k], (void *)(intptr_t)i);
+        static const char *const help[MOD_N][2] = {
+            { "Volume", "Tap to choose how loud Bench OS plays sounds." },
+            { "Brightness", "Tap to choose the screen brightness." },
+            { "Touch lock", "Lock the screen against touches. Unlock with Ctrl L." },
+            { "microSD", "Free space on the card, and a shortcut to open it." },
+            { "Recorder", "Log every sensor to a CSV file on the card. A red dot means it's recording." },
+        };
+        wm_help(m, help[i][0], help[i][1]);
+        if (i == MOD_REC) {
+            s_strip_rec_dot = plain_px(m, 0, 0, PT(6), PT(6), C_DOWN);
+            lv_obj_set_style_radius(s_strip_rec_dot, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_border_color(s_strip_rec_dot, lv_color_hex(C_HI), 0);
+            lv_obj_set_style_border_width(s_strip_rec_dot, ui_hair(), 0);
+            lv_obj_align(s_strip_rec_dot, LV_ALIGN_TOP_RIGHT, -PT(2), PT(2));
+        }
+    }
+    /* the handle: a D-shaped tab with ridges; it stays at the left edge when the strip folds */
+    s_strip_handle = plain_px(s_strip, 0, 0, PT(16), PT(STRIP_PT), 0xd6d6d6);
+    lv_obj_set_style_border_color(s_strip_handle, lv_color_hex(C_INK), 0);
+    lv_obj_set_style_border_width(s_strip_handle, ui_line(), 0);
+    lv_obj_set_style_border_side(s_strip_handle, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_RIGHT, 0);
+    lv_obj_set_style_radius(s_strip_handle, PT(7), 0);
+    lv_obj_set_style_bg_color(s_strip_handle, lv_color_hex(C_PRESS_BG), LV_STATE_PRESSED);
+    lv_obj_add_flag(s_strip_handle, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(s_strip_handle, PT(8));
+    lv_obj_add_event_cb(s_strip_handle, handle_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    lv_obj_add_event_cb(s_strip_handle, on_strip_handle, LV_EVENT_CLICKED, NULL);
+    ui_sounds(s_strip_handle);
+    wm_help(s_strip_handle, "Control strip", "Tap the handle to fold the strip away or bring it back.");
+    rec_on_change(strip_rec_changed);
+    strip_rec_changed();
+    strip_layout();
 }
 
 /* ---- desktop icons ------------------------------------------------------------------------ */
 static uint32_t s_icon_tap_ms;
 static int s_icon_tap = -1;
 static lv_obj_t *s_icon_objs[MAX_ICONS];
+static bool s_icon_hidden[MAX_ICONS];
 
-static void on_dicon(lv_event_t *e)
+static void icon_select(int i)
 {
-    int i = (int)(intptr_t)lv_event_get_user_data(e);
     for (int k = 0; k < s_icons_n; k++) {
         if (!s_icon_objs[k]) continue;
         lv_obj_t *lab = lv_obj_get_child(s_icon_objs[k], 1);
         bool sel = k == i;
         lv_obj_set_style_bg_color(lab, lv_color_hex(sel ? C_INK : C_HI), 0);
         lv_obj_set_style_text_color(lab, lv_color_hex(sel ? C_HI : C_INK), 0);
+        lv_obj_set_style_image_recolor_opa(lv_obj_get_child(s_icon_objs[k], 0), sel ? LV_OPA_40 : LV_OPA_TRANSP, 0);
     }
+}
+
+static void on_dicon(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c == LV_EVENT_PRESSED) { icon_select(i); return; }
+    if (c == LV_EVENT_LONG_PRESSED) {
+        s_icon_tap = -1;
+        if (s_icons[i].context) {
+            lv_point_t p;
+            lv_indev_get_point(lv_indev_active(), &p);
+            s_icons[i].context(s_icons[i].arg, p.x, p.y);
+        }
+        return;
+    }
+    if (c != LV_EVENT_SHORT_CLICKED) return;
     if (s_icon_tap == i && lv_tick_elaps(s_icon_tap_ms) < 450) {
         s_icon_tap = -1;
+        plat_sound("open");
         if (s_icons[i].open) s_icons[i].open(s_icons[i].arg);
     } else { s_icon_tap = i; s_icon_tap_ms = lv_tick_get(); }
 }
+
+static void on_desk(lv_event_t *e) { if (lv_event_get_target_obj(e) == s_desk || lv_event_get_target_obj(e) == s_winlayer) icon_select(-1); }
 
 static void desk_icons_build(void)
 {
@@ -999,35 +1062,62 @@ static void desk_icons_build(void)
         lv_obj_set_style_pad_row(c, PT(2), 0);
         lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_event_cb(c, on_dicon, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_add_event_cb(c, on_dicon, LV_EVENT_ALL, (void *)(intptr_t)i);
         lv_obj_t *ic = wm_icon(c, s_icons[i].icon, 32);
         lv_obj_remove_flag(ic, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_image_recolor(ic, lv_color_hex(C_INK), 0);
         lv_obj_t *lab = ui_label(c, s_icons[i].label, T5F_META, C_INK);
         lv_obj_set_style_bg_color(lab, lv_color_hex(C_HI), 0);
         lv_obj_set_style_bg_opa(lab, LV_OPA_COVER, 0);
         lv_obj_set_style_pad_hor(lab, PT(2), 0);
         s_icon_objs[i] = c;
+        if (s_icon_hidden[i]) lv_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
         if (!trash) y += 54;
     }
 }
 
-void wm_desktop_icon(const char *label, const char *icon, void (*open)(void *), void *arg)
+/* the column down the right edge, without gaps for hidden icons; the Trash stays at the bottom */
+static void desk_icons_layout(void)
 {
-    if (s_icons_n < MAX_ICONS) s_icons[s_icons_n++] = (dicon_t){ label, icon, open, arg };
+    int y = MENU_PT + 8, x = ui_screen_w() - 78;
+    for (int i = 0; i < s_icons_n; i++) {
+        if (!s_icon_objs[i] || !strcmp(s_icons[i].icon, "trash") || s_icon_hidden[i]) continue;
+        lv_obj_set_pos(s_icon_objs[i], PT(x), PT(y));
+        y += 54;
+    }
 }
 
-void wm_add_system_item(const char *label, void (*fn)(void *), void *arg)
+void wm_desktop_icon_show(const char *label, bool show)
 {
-    if (s_sys_n < MAX_SYS) s_sys[s_sys_n++] = (sys_item_t){ label, fn, arg };
+    for (int i = 0; i < s_icons_n; i++) {
+        if (strcmp(s_icons[i].label, label)) continue;
+        if (s_icon_hidden[i] == !show) return;
+        s_icon_hidden[i] = !show;
+        if (s_icon_objs[i]) { if (show) lv_obj_remove_flag(s_icon_objs[i], LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_icon_objs[i], LV_OBJ_FLAG_HIDDEN); }
+    }
+    desk_icons_layout();
+}
+
+void wm_desktop_icon(const char *label, const char *icon, void (*open)(void *), void *arg)
+{
+    wm_desktop_icon_ex(label, icon, open, arg, NULL);
+}
+void wm_desktop_icon_ex(const char *label, const char *icon, void (*open)(void *), void *arg, void (*context)(void *, int, int))
+{
+    if (s_icons_n < MAX_ICONS) s_icons[s_icons_n++] = (dicon_t){ label, icon, open, arg, context };
 }
 
 /* ---- keys ----------------------------------------------------------------------------------- */
 static void cycle_windows(void)
 {
     int n = lv_obj_get_child_count(s_winlayer);
-    if (n < 2) return;
-    wm_focus(win_of(lv_obj_get_child(s_winlayer, 0)));
+    for (int i = 0; i < n; i++) {
+        wm_win_t *w = win_of(lv_obj_get_child(s_winlayer, i));
+        if (wm__visible(w)) { wm_focus(w); return; }
+    }
 }
+
+bool wm_modal(void) { return s_alert_blocker != NULL || wm_menu_open(); }
 
 bool wm_key(uint32_t key, uint8_t mods)
 {
@@ -1035,10 +1125,10 @@ bool wm_key(uint32_t key, uint8_t mods)
     if (ctrl && (key == 'l' || key == 'L')) { wm_set_touch_lock(!s_locked); return true; }
     if (s_alert_blocker) {
         if (key == LV_KEY_ENTER) alert_done(s_alert_default);
-        else if (key == LV_KEY_ESC) alert_done(0);
+        else if (key == LV_KEY_ESC || (ctrl && key == '.')) alert_done(s_alert_cancel);
         return true;
     }
-    if (s_pull_blocker) { if (key == LV_KEY_ESC) pull_close(); return true; }
+    if (wm__menus_key(key)) return true;
     wm_win_t *w = wm_active();
     if (ctrl) {
         if ((key == 'w' || key == 'W') && w) { wm_close(w); return true; }
@@ -1096,16 +1186,20 @@ static void desktop_build(void)
     memset(s_icon_objs, 0, sizeof s_icon_objs);
     s_desk = plain_px(scr, 0, 0, PT(ui_screen_w()), PT(ui_screen_h()), C_DESK);
     lv_obj_add_flag(s_desk, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_desk, on_desk, LV_EVENT_PRESSED, NULL);
     desk_icons_build();
-    s_winlayer = plain_px(s_desk, 0, 0, PT(ui_screen_w()), PT(ui_screen_h()), 0);
+    desk_icons_layout();
+    s_winlayer =plain_px(s_desk, 0, 0, PT(ui_screen_w()), PT(ui_screen_h()), 0);
     lv_obj_set_style_bg_opa(s_winlayer, LV_OPA_TRANSP, 0);
+    s_tablayer = plain_px(s_desk, 0, 0, PT(ui_screen_w()), PT(ui_screen_h()), 0);
+    lv_obj_set_style_bg_opa(s_tablayer, LV_OPA_TRANSP, 0);
     strip_build();
     s_outline = plain_px(lv_layer_top(), 0, 0, 10, 10, 0);
     lv_obj_set_style_bg_opa(s_outline, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_color(s_outline, lv_color_hex(C_INK), 0);
     lv_obj_set_style_border_width(s_outline, ui_line(), 0);
     lv_obj_add_flag(s_outline, LV_OBJ_FLAG_HIDDEN);
-    menubar_build();
+    wm__menubar_build();
     lock_build();
 }
 
@@ -1130,7 +1224,8 @@ void wm_rebuild(void)
         if (w->cfg.on_close) w->cfg.on_close(w);
         lv_free(w);
     }
-    s_pull_blocker = s_alert_blocker = NULL;
+    wm__menus_reset();
+    s_alert_blocker = NULL;
     s_alert_cb = NULL;
     s_cascade = 0;
     desktop_build();

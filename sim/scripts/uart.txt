@@ -1,0 +1,15 @@
+# uart (loopback in the simulator), PNG app icons in the Lua Apps menu
+wait 1800
+open console
+wait 300
+type p = uart.open("mbus", 9600); p:write("ping\r\n"); print(p:readline(100))
+key enter
+wait 400
+type print(pcall(uart.open, "mbus", 9600))
+key enter
+wait 400
+shot u01-uart-console
+tap 30 20
+tap 120 163
+wait 200
+shot u02-lua-apps-menu

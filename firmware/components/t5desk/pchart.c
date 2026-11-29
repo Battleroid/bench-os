@@ -177,7 +177,7 @@ static void draw_line(pc_t *p, lv_layer_t *layer, lv_area_t *a)
 /* ---- bars: averages over equal slices of the window ------------------------------------- */
 static void draw_bars(pc_t *p, lv_layer_t *layer, lv_area_t *a)
 {
-    uint32_t now = plat_ms(), span = p->cfg.window_s * 1000, from = now > span ? now - span : 0;
+    uint32_t now = plat_ms(), span = p->cfg.window_s * 1000;
     int ch = tsdb_find(p->cfg.ch[0]);
     int L = a->x1 + PT(34), R = a->x2 - PT(6), T = a->y1 + PT(6), B = a->y2 - PT(14);
     const int NB = 12;

@@ -1,0 +1,9 @@
+wait 1800
+shot k40-dash
+tap 220 131
+wait 200
+shot k41-window-popup
+tap 1000 600
+key e ctrl
+wait 300
+shot k42-configure

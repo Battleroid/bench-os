@@ -3,8 +3,10 @@
 // Script lines (coordinates in screen pixels, like the device):
 //   wait MS | tap X Y | press X Y | move X Y | release | drag X1 Y1 X2 Y2 [STEPS]
 //   key NAME|CHAR [ctrl|shift|sym] | type TEXT | shot NAME | open APP_ID | scale 0|1|2
+//   rec start [INTERVAL_MS] | rec stop   (data recorder; prints its status)
 //   # comment
 #include <stdint.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,12 +14,15 @@
 #include "t5desk/app.h"
 #include "t5desk/wm.h"
 #include "t5desk/theme.h"
+#include "t5desk/rec.h"
+#include "t5desk/lrt.h"
+#include "t5desk/plat.h"
 
 #define W 1280
 #define H 720
 
 static uint16_t s_fb[W * H];
-static uint32_t s_ms;
+static volatile uint32_t s_ms;
 static int s_px, s_py, s_pressed;
 static uint32_t s_keys[256];
 static int s_kh, s_kt;
@@ -41,9 +46,11 @@ static void key_read(lv_indev_t *in, lv_indev_data_t *d)
     d->key = last; d->state = LV_INDEV_STATE_RELEASED;
 }
 
+void sim_ui_pump(void);
 static void run_ms(int ms)
 {
-    for (int t = 0; t < ms; t += 5) { s_ms += 5; lv_timer_handler(); }
+    /* simulated time, about 15x faster than real, with time for script threads to run */
+    for (int t = 0; t < ms; t += 5) { s_ms += 5; sim_ui_pump(); lv_timer_handler(); usleep(300); }
 }
 
 /* ---- PNG writer (stored deflate blocks, no zlib) ---- */
@@ -159,7 +166,9 @@ int main(int argc, char **argv)
             uint32_t kc = keyname(a);
             uint8_t mods = strstr(rest, " ctrl") ? 0x04 : 0;
             if (strstr(rest, " shift") && kc >= 'a' && kc <= 'z') kc -= 32;
-            if (!(mods && wm_key(kc, mods))) { s_keys[s_kh] = kc; s_kh = (s_kh + 1) & 255; }
+            bool nav = kc == LV_KEY_ESC || kc == LV_KEY_ENTER || kc == LV_KEY_UP || kc == LV_KEY_DOWN || kc == LV_KEY_LEFT || kc == LV_KEY_RIGHT;
+            if (mods || (nav && wm_modal())) wm_key(kc, mods);       /* as the device's keyboard hook */
+            else { s_keys[s_kh] = kc; s_kh = (s_kh + 1) & 255; }
             run_ms(80);
         } else if (!strcmp(cmd, "type")) {
             for (const char *c = rest; *c; c++) { s_keys[s_kh] = (uint8_t)*c; s_kh = (s_kh + 1) & 255; run_ms(40); }
@@ -177,7 +186,32 @@ int main(int argc, char **argv)
                 }
                 printf("\n");
             }
-        } else if (!strcmp(cmd, "open")) { app_open(rest, NULL); run_ms(200); }
+        } else if (!strcmp(cmd, "rec")) {
+            if (!strncmp(rest, "start", 5)) {
+                rec_cfg_t c = { .n = 0, .interval_ms = (uint32_t)atoi(rest + 5) };
+                printf("rec start -> %d\n", rec_start(&c));
+            } else if (!strcmp(rest, "stop")) rec_stop();
+            rec_status_t st;
+            rec_status(&st);
+            printf("rec %s %s rows=%u ch=%d bytes=%llu err=\"%s\"\n", st.active ? "on" : "off", st.path, (unsigned)st.rows, st.channels, (unsigned long long)st.bytes, st.error);
+        } else if (!strcmp(cmd, "open")) {
+            char id[64] = "";
+            const char *argp = NULL;
+            sscanf(rest, "%63s", id);
+            const char *sp = strchr(rest, ' ');
+            if (sp) argp = sp + 1;
+            app_open(id, argp);
+            run_ms(200);
+        } else if (!strcmp(cmd, "launch")) {
+            lrt_launch(rest);
+            run_ms(300);
+        } else if (!strcmp(cmd, "scale")) {
+            int i = atoi(rest);
+            plat_setting_set("scale", i);
+            ui_set_scale(i);
+            desk_restart();
+            run_ms(300);
+        }
         else if (!strcmp(cmd, "shot")) {
             char path[512];
             run_ms(50);

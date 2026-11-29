@@ -1,0 +1,18 @@
+# M5: the sample Lua apps
+wait 1800
+launch /data/apps/hello
+wait 600
+shot l10-hello
+launch /data/apps/pressure-trend
+wait 600
+tap 760 465
+wait 300
+shot l11-perm
+key enter
+wait 12000
+shot l12-ptrend
+launch /data/apps/blinker
+wait 300
+key enter
+wait 1500
+shot l13-blinker

@@ -9,6 +9,7 @@ t5_imu_status_t t5_imu_status(void) { return T5_IMU_FAILED; }
 t5_err_t t5_imu_stream(uint32_t hz, t5_imu_cb_t cb, void *arg) { (void)hz; (void)cb; (void)arg; return T5_ERR_STATE; }
 t5_power_state_t t5_power_state(void) { return T5_PWR_ACTIVE; }
 t5_err_t t5_power_register_hook(const t5_suspend_hook_t *hook) { (void)hook; return T5_OK; }
+void t5_power_user_activity(void) {}   /* no idle sleep yet (M8) */
 /* No sleep states yet, so wake locks only need to be valid handles. */
 struct t5_wakelock { int dummy; };
 static struct t5_wakelock s_lock_token;

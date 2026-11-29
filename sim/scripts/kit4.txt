@@ -1,0 +1,53 @@
+# Files interactions (2x scale, screen pixels; the window opens at 58,86)
+wait 1800
+open files
+wait 300
+# expand "logs" with its triangle
+tap 87 256
+wait 200
+shot k30-disclosed
+tap 87 256
+wait 100
+# long-press notes.txt -> item contextual menu
+press 190 294
+wait 900
+shot k31-context
+release
+tap 1000 500
+# select notes.txt then tap its name again to rename
+tap 190 294
+wait 600
+tap 190 294
+wait 200
+shot k32-rename
+key esc
+wait 100
+# Get Info via Ctrl I
+tap 500 294
+key i ctrl
+wait 300
+shot k33-info
+key w ctrl
+wait 200
+# Empty Trash from the Special menu
+tap 360 18
+tap 400 60
+wait 200
+shot k34-empty-trash
+key esc
+wait 100
+# drag the Files window title to the bottom edge -> pop-up window tab
+drag 680 109 680 712 12
+wait 300
+shot k35-popup-tab
+tap 300 702
+wait 200
+shot k36-popup-open
+tap 300 330
+wait 100
+tap 296 700
+wait 200
+shot k37-strip-folded
+tap 1010 702
+wait 200
+shot k38-popup-open

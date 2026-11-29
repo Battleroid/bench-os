@@ -8,6 +8,7 @@
 #include "t5desk/plat.h"
 #include "t5desk/theme.h"
 #include "t5desk/tsdb.h"
+#include "t5desk/widgets.h"
 #include "t5desk/wm.h"
 
 #define MAXP 4
@@ -15,11 +16,11 @@ enum { LAY_ONE, LAY_COLS, LAY_ROWS, LAY_GRID, LAY_TOP2, LAY_N };
 static const char *const LAY_NAMES[LAY_N] = { "One pane", "Two side by side", "Two stacked", "Four (2 x 2)", "One over two" };
 static const int LAY_PANES[LAY_N] = { 1, 2, 2, 4, 3 };
 static const uint32_t WINDOWS[] = { 60, 600, 3600, 86400 };
-static const char *const WIN_NAMES[] = { "1m", "10m", "1h", "24h" };
+static const char *const WIN_NAMES[] = { "Last minute", "Last 10 minutes", "Last hour", "Last 24 hours" };
 
 typedef struct dash {
     wm_win_t *win;
-    lv_obj_t *bar, *area, *pane[MAXP], *chart[MAXP], *split_v, *split_h, *seg[4];
+    lv_obj_t *bar, *area, *pane[MAXP], *chart[MAXP], *split_v, *split_h, *winpop;
     pc_cfg_t cfg[MAXP];
     int layout, sel, win_idx;
     float fx, fy;
@@ -112,11 +113,7 @@ static void apply_window(dash_t *d)
         d->cfg[i].window_s = WINDOWS[d->win_idx];
         if (d->chart[i]) pchart_set_cfg(d->chart[i], &d->cfg[i]);
     }
-    for (int k = 0; k < 4; k++) {
-        bool on = k == d->win_idx;
-        lv_obj_set_style_bg_color(d->seg[k], lv_color_hex(on ? C_SEL : 0xe4e4e4), 0);
-        lv_obj_set_style_text_color(lv_obj_get_child(d->seg[k], 0), lv_color_hex(on ? C_HI : C_INK), 0);
-    }
+    if (d->winpop) ui_popup_set(d->winpop, d->win_idx);
 }
 
 static void build_panes(dash_t *d)
@@ -226,31 +223,18 @@ static lv_obj_t *splitter(dash_t *d)
 }
 
 /* ---- pane configuration window ------------------------------------------------------------ */
-typedef struct { dash_t *d; int pane; wm_win_t *w; lv_obj_t *checks[TSDB_MAX_CH]; int type; lv_obj_t *types[PC_TYPES]; } cfgwin_t;
+typedef struct { dash_t *d; int pane; wm_win_t *w; lv_obj_t *checks[TSDB_MAX_CH], *type; } cfgwin_t;
 
-static void cfg_paint(cfgwin_t *c)
-{
-    for (int k = 0; k < PC_TYPES; k++) {
-        bool on = k == c->type;
-        lv_obj_set_style_bg_color(c->types[k], lv_color_hex(on ? C_SEL : 0xe4e4e4), 0);
-        lv_obj_set_style_text_color(lv_obj_get_child(c->types[k], 0), lv_color_hex(on ? C_HI : C_INK), 0);
-    }
-}
-static void cfg_type(lv_event_t *e)
-{
-    cfgwin_t *c = lv_event_get_user_data(e);
-    lv_obj_t *t = lv_event_get_current_target_obj(e);
-    for (int k = 0; k < PC_TYPES; k++) if (c->types[k] == t) c->type = k;
-    cfg_paint(c);
-}
+static const char *const TYPE_ICONS[PC_TYPES] = { "c_line", "c_bars", "c_hist", "c_gauge", "c_stat" };
+static void cfg_cancel(lv_event_t *e) { cfgwin_t *c = lv_event_get_user_data(e); wm_close(c->w); }
 static void cfg_done(lv_event_t *e)
 {
     cfgwin_t *c = lv_event_get_user_data(e);
     pc_cfg_t *pc = &c->d->cfg[c->pane];
-    pc->type = c->type;
+    pc->type = ui_popup_get(c->type);
     pc->ns = 0;
     for (int i = 0; i < tsdb_count() && pc->ns < PC_MAX_SERIES; i++) {
-        if (!c->checks[i] || !lv_obj_has_state(c->checks[i], LV_STATE_CHECKED)) continue;
+        if (!c->checks[i] || !ui_check_get(c->checks[i])) continue;
         tsdb_info_t in;
         tsdb_info(i, &in);
         snprintf(pc->ch[pc->ns++], 32, "%s", in.id);
@@ -266,56 +250,42 @@ static void configure_pane(void *arg)
     cfgwin_t *c = lv_malloc_zeroed(sizeof *c);
     c->d = d;
     c->pane = d->sel;
-    c->type = d->cfg[d->sel].type;
     char t[64];
     snprintf(t, sizeof t, "Pane %d \xc2\xb7 %s", d->sel + 1, d->name);
-    wm_win_cfg_t wc = { .title = t, .x = -1, .w = 320, .h = 320, .resizable = true, .app_name = "Dashboards",
-                        .on_close = cfg_closed, .user = c };
+    wm_win_cfg_t wc = { .title = t, .x = -1, .w = 340, .h = 300, .app_name = "Dashboards", .on_close = cfg_closed, .user = c };
     c->w = wm_window(&wc);
     lv_obj_t *b = wm_content(c->w);
-    ui_flex(b, LV_FLEX_FLOW_COLUMN, 6, 8);
-    lv_obj_add_flag(b, LV_OBJ_FLAG_SCROLLABLE);
-    ui_scrollbar_style(b);
-    ui_label(b, "CHART", T5F_LABEL, C_INK2);
-    lv_obj_t *row = lv_obj_create(b);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
-    ui_flex(row, LV_FLEX_FLOW_ROW_WRAP, 0, 0);
-    for (int k = 0; k < PC_TYPES; k++) {
-        c->types[k] = ui_button(row, PC_TYPE_NAMES[k], false, cfg_type, c);
-        lv_obj_set_style_radius(c->types[k], 0, 0);
-        if (k) lv_obj_set_style_margin_left(c->types[k], -ui_line(), 0);
-    }
-    cfg_paint(c);
-    lv_obj_t *hint = ui_label(b, "CHANNELS Â· UP TO 4 Â· GAUGE, STAT, BARS AND HISTOGRAM SHOW THE FIRST", T5F_LABEL, C_INK2);
-    lv_obj_set_width(hint, LV_PCT(100));
-    lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *col = lv_obj_create(b);
+    lv_obj_remove_style_all(col);
+    lv_obj_set_size(col, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    ui_flex(col, LV_FLEX_FLOW_COLUMN, 8, 10);
+    lv_obj_t *g = ui_group(col, "Chart", false);
+    wm_item_t types[PC_TYPES];
+    memset(types, 0, sizeof types);
+    for (int k = 0; k < PC_TYPES; k++) { types[k].label = PC_TYPE_NAMES[k]; types[k].icon = TYPE_ICONS[k]; }
+    lv_obj_t *slot = ui_labeled(g, "Type:", 60);
+    c->type = ui_popup(slot, types, PC_TYPES, d->cfg[d->sel].type, 150, NULL, NULL);
+    g = ui_group(col, "Channels", false);
     for (int i = 0; i < tsdb_count(); i++) {
         tsdb_info_t in;
         tsdb_info(i, &in);
         char lab[96];
-        snprintf(lab, sizeof lab, "%s \xc2\xb7 %s  (%s)", in.name, in.unit, in.source);
-        lv_obj_t *cb = lv_checkbox_create(b);
-        lv_checkbox_set_text(cb, lab);
-        lv_obj_set_style_text_font(cb, ui_font(T5F_BODY), 0);
-        lv_obj_set_style_text_color(cb, lv_color_hex(C_INK), 0);
-        lv_obj_set_style_pad_column(cb, PT(6), 0);
-        lv_obj_set_style_bg_color(cb, lv_color_hex(C_WELL), LV_PART_INDICATOR);
-        lv_obj_set_style_bg_opa(cb, LV_OPA_COVER, LV_PART_INDICATOR);
-        lv_obj_set_style_border_color(cb, lv_color_hex(C_INK), LV_PART_INDICATOR);
-        lv_obj_set_style_border_width(cb, ui_line(), LV_PART_INDICATOR);
-        lv_obj_set_style_pad_all(cb, PT(5), LV_PART_INDICATOR);
-        lv_obj_set_style_bg_color(cb, lv_color_hex(C_SEL), LV_PART_INDICATOR | LV_STATE_CHECKED);
-        for (int s = 0; s < d->cfg[d->sel].ns; s++) if (!strcmp(d->cfg[d->sel].ch[s], in.id)) lv_obj_add_state(cb, LV_STATE_CHECKED);
-        c->checks[i] = cb;
+        snprintf(lab, sizeof lab, "%s (%s) \xc2\xb7 %s", in.name, in.unit, in.source);
+        bool on = false;
+        for (int s = 0; s < d->cfg[d->sel].ns; s++) if (!strcmp(d->cfg[d->sel].ch[s], in.id)) on = true;
+        c->checks[i] = ui_check(g, lab, on, NULL, NULL);
     }
-    if (!tsdb_count()) ui_label(b, "No sensors yet. Plug a STEMMA QT sensor into the backpack.", T5F_BODY, C_INK);
-    lv_obj_t *br = lv_obj_create(b);
+    if (!tsdb_count()) ui_label(g, "No sensors yet. Plug a STEMMA QT sensor into the backpack.", T5F_BODY, C_INK);
+    ui_caption(g, "Up to four. Gauge, Stat, Bars and Histogram show the first.", 0);
+    lv_obj_t *br = lv_obj_create(col);
     lv_obj_remove_style_all(br);
     lv_obj_set_size(br, LV_PCT(100), LV_SIZE_CONTENT);
-    ui_flex(br, LV_FLEX_FLOW_ROW, 8, 4);
+    ui_flex(br, LV_FLEX_FLOW_ROW, 12, 0);
     lv_obj_set_flex_align(br, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    ui_button(br, "Done", true, cfg_done, c);
+    ui_button(br, "Cancel", false, cfg_cancel, c);
+    ui_button(br, "OK", true, cfg_done, c);
+    wm_fit_height(c->w);
 }
 
 /* ---- menus ---------------------------------------------------------------------------------- */
@@ -376,13 +346,11 @@ static void on_close(wm_win_t *w)
     lv_free(d);
 }
 
-static void on_win_seg(lv_event_t *e)
+static void on_win_pop(lv_event_t *e)
 {
     dash_t *d = lv_event_get_user_data(e);
-    lv_obj_t *t = lv_event_get_current_target_obj(e);
-    for (int k = 0; k < 4; k++) if (d->seg[k] == t) d->win_idx = k;
+    d->win_idx = ui_popup_get(lv_event_get_current_target_obj(e));
     apply_window(d);
-    plat_sound("click");
 }
 
 /* Default first dashboard: whatever channels exist, spread over four panes. */
@@ -424,15 +392,15 @@ static wm_win_t *open_dash(const char *name)
     d->bar = lv_obj_create(b);
     lv_obj_remove_style_all(d->bar);
     lv_obj_set_size(d->bar, LV_PCT(100), LV_SIZE_CONTENT);
-    ui_flex(d->bar, LV_FLEX_FLOW_ROW, 0, 0);
+    ui_flex(d->bar, LV_FLEX_FLOW_ROW, 6, 0);
+    lv_obj_set_flex_align(d->bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_user_data(d->bar, m);
-    for (int k = 0; k < 4; k++) {
-        d->seg[k] = ui_button(d->bar, WIN_NAMES[k], false, on_win_seg, d);
-        lv_obj_set_style_radius(d->seg[k], 0, 0);
-        lv_obj_set_style_pad_hor(d->seg[k], PT(8), 0);
-        lv_obj_set_style_pad_ver(d->seg[k], PT(1), 0);
-        if (k) lv_obj_set_style_margin_left(d->seg[k], -ui_line(), 0);
-    }
+    ui_label(d->bar, "Show:", T5F_UI, C_INK);
+    wm_item_t wins[4];
+    memset(wins, 0, sizeof wins);
+    for (int k = 0; k < 4; k++) wins[k].label = WIN_NAMES[k];
+    d->winpop = ui_popup(d->bar, wins, 4, d->win_idx, 130, on_win_pop, d);
+    wm_help(d->winpop, "Time window", "How much history every chart in this dashboard shows.");
     d->area = lv_obj_create(b);
     lv_obj_remove_style_all(d->area);
     lv_obj_set_width(d->area, LV_PCT(100));

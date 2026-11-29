@@ -1,0 +1,1133 @@
+<title>Bench OS Controls Workshop</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a working document. Each decision is a row: the rule from the guide, live
+   specimens on a Platinum ground, and the pick. Specimens are drawn in 1x points and
+   zoomed (--z) so every pixel lands whole, like the device at 2x. */
+:root {
+  --bg: #e9e9ee; --paper: #f7f7fa; --fg: #17171c; --muted: #5a5a66; --rule: #c9c9d3;
+  --accent: #1f3fd6; --rec: #0b7a5c; --pick: #1f3fd6; --pick-fg: #ffffff;
+  --display: "Archivo", "Arial Narrow", system-ui, sans-serif;
+  --body: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --z: 2; --zo: 1.5;
+  /* Platinum (theme.h) — fixed, not themed: the specimens are the device */
+  --desk: #34428e; --face: #dedede; --well: #eeeeee; --hi: #ffffff; --sh: #808080; --sh2: #404040;
+  --box: #c4c4c4; --ink: #000000; --ink2: #3a3a3a; --dim: #7a7a7a; --menu: #f2f2f2; --sel: #1f3fd6;
+  --thumb: #9a9aff; --note: #ffffcc; --track: #aaaaaa;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #15151b; --paper: #1d1d25; --fg: #ececf2; --muted: #a3a3b3; --rule: #34343f;
+  --accent: #8f9fff; --rec: #4fd1a8; --pick: #8f9fff; --pick-fg: #0c0c14; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #15151b; --paper: #1d1d25; --fg: #ececf2; --muted: #a3a3b3; --rule: #34343f;
+  --accent: #8f9fff; --rec: #4fd1a8; --pick: #8f9fff; --pick-fg: #0c0c14; color-scheme: dark }
+@media (max-width: 900px) { :root { --z: 1.5; --zo: 1.25 } }
+@media (max-width: 520px) { :root { --z: 1; --zo: 1 } }
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 64px }
+main { max-width: 1180px; margin: 0 auto }
+h1, h2, h3 { font-family: var(--display); font-stretch: 78%; text-wrap: balance; margin: 0 }
+h1 { font-size: clamp(30px, 5vw, 46px); font-weight: 800; letter-spacing: -0.01em; line-height: 1.05 }
+h2 { font-size: 26px; font-weight: 750; margin-top: 56px; padding-top: 14px; border-top: 2px solid var(--fg) }
+h3 { font-size: 19px; font-weight: 700 }
+p { margin: 0; max-width: 68ch }
+.lede { color: var(--muted); font-size: 17px; margin-top: 12px }
+header { padding-block: 40px 8px; display: grid; gap: 10px }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted) }
+.howto { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 10px; font-size: 14px; color: var(--muted) }
+.howto b { color: var(--fg) }
+.status { font-family: var(--mono); font-size: 12px; color: var(--muted) }
+
+.audit { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 28px; margin-top: 16px }
+.audit div { padding: 10px 0; border-bottom: 1px solid var(--rule); display: grid; gap: 2px; min-width: 0 }
+.audit b { font-weight: 650 }
+.audit span { color: var(--muted); font-size: 14px }
+
+.dec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 22px 0; border-bottom: 1px solid var(--rule) }
+.dec-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px }
+.dec-head .n { font-family: var(--mono); font-size: 12px; color: var(--muted) }
+.rule { font-size: 14px; color: var(--muted); border-left: 3px solid var(--rule); padding-left: 12px; max-width: 80ch }
+.rule q { color: var(--fg); font-style: italic }
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 12px }
+.opt { background: var(--paper); border: 1px solid var(--rule); display: grid; grid-template-rows: auto 1fr auto; min-width: 0 }
+.opt.picked { border-color: var(--pick); box-shadow: 0 0 0 2px var(--pick) }
+.opt-top { display: flex; gap: 8px; align-items: baseline; padding: 10px 12px 6px; flex-wrap: wrap }
+.opt-top .tag { font-family: var(--mono); font-size: 12px; font-weight: 500 }
+.opt-top .t { font-weight: 650 }
+.rec-badge { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--rec); border: 1px solid var(--rec); padding: 0 5px }
+.opt .why { padding: 0 12px 10px; font-size: 13.5px; color: var(--muted) }
+.opt .stagewrap { padding: 0 12px 12px; overflow-x: auto }
+.opt > div, .kit figure > * { min-width: 0 }
+.opt .stage { zoom: var(--zo) }
+.opt button.choose { all: unset; cursor: pointer; text-align: center; padding: 9px; border-top: 1px solid var(--rule); font-weight: 600; font-size: 14px }
+.opt button.choose:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+.opt.picked button.choose { background: var(--pick); color: var(--pick-fg) }
+.note { display: grid; gap: 4px; max-width: 760px }
+.note label { font-size: 13px; color: var(--muted) }
+.note textarea { font: inherit; font-size: 14px; background: var(--paper); color: var(--fg); border: 1px solid var(--rule); padding: 8px 10px; min-height: 40px; resize: vertical }
+.note textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+
+.kit { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 14px; margin-top: 16px }
+.kit figure { margin: 0; background: var(--paper); border: 1px solid var(--rule); display: grid; grid-template-rows: auto 1fr auto; min-width: 0 }
+.kit figcaption { padding: 10px 12px 4px; display: grid; gap: 2px }
+.kit figcaption b { font-weight: 650 }
+.kit .spec { padding: 0 12px 10px; font-family: var(--mono); font-size: 12px; color: var(--muted); line-height: 1.45 }
+.kit .stagewrap { padding: 4px 12px 12px; overflow-x: auto }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 12px }
+.toolbar label { display: flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer }
+.settled { columns: 2 300px; margin-top: 12px; padding-left: 18px; color: var(--muted) }
+.settled li { break-inside: avoid; margin-bottom: 4px }
+.deskwrap { overflow-x: auto; margin-top: 14px; border: 1px solid var(--rule); background: var(--paper); padding: 10px }
+.flows { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 24px; margin-top: 12px; font-size: 14px }
+.flows div { color: var(--muted) } .flows b { color: var(--fg) }
+
+/* ======================= Platinum specimens (1x points, zoomed) ======================= */
+.stage { zoom: var(--z); background: var(--face); color: var(--ink); padding: 10px; position: relative;
+  font-family: var(--body); font-stretch: 82%; font-size: 12px; line-height: 16px; font-weight: 650;
+  -webkit-font-smoothing: antialiased; width: max-content; user-select: none; -webkit-user-select: none; touch-action: manipulation }
+.stage .small { font-weight: 400; font-size: 10px; line-height: 13px }
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
+.col { display: flex; flex-direction: column; gap: 6px; align-items: flex-start }
+
+/* push button: 20 tall, radius 4, 1px ink, bevel inside */
+.btn { height: 20px; min-width: 58px; padding: 0 8px; border: 1px solid var(--ink); border-radius: 4px; background: var(--face);
+  box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh); display: inline-flex; align-items: center; justify-content: center;
+  font: inherit; color: var(--ink); cursor: pointer; position: relative }
+.btn.def { margin: 3px; box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh), 0 0 0 1px var(--face), 0 0 0 3px var(--sh2), 0 0 0 4px var(--ink) }
+.btn:active:not(.dis), .btn.press { background: #8c8c8c; color: var(--hi); box-shadow: inset 1px 1px 0 var(--sh2), inset -1px -1px 0 #a8a8a8 }
+.btn.def:active:not(.dis) { box-shadow: inset 1px 1px 0 var(--sh2), inset -1px -1px 0 #a8a8a8, 0 0 0 1px var(--face), 0 0 0 3px var(--sh2), 0 0 0 4px var(--ink) }
+.btn.dis { color: var(--dim); border-color: var(--dim); cursor: default }
+.btn.def.dis { box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh), 0 0 0 1px var(--face), 0 0 0 3px var(--box), 0 0 0 4px var(--dim) }
+
+/* checkbox and radio: 12x12 box in an 18-tall row; the whole row is the target */
+.ck, .rd { display: inline-flex; align-items: center; gap: 5px; min-height: 18px; cursor: pointer; position: relative }
+.ck .bx { width: 12px; height: 12px; border: 1px solid var(--ink); background: var(--face); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh); position: relative; flex: none }
+.ck.on .bx::after { content: ""; position: absolute; left: 1px; top: -4px; width: 12px; height: 12px;
+  background: no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' shape-rendering='crispEdges'%3E%3Cpath d='M1 6h2v1H1zM2 7h2v1H2zM3 8h2v1H3zM4 9h2v1H4zM5 8h1v1H5zM6 7h1v1H6zM6 6h2v1H6zM7 5h2v1H7zM8 4h2v1H8zM9 3h2v1H9zM10 2h2v1h-2zM11 1h1v1h-1zM5 7h1v1H5z' fill='black'/%3E%3C/svg%3E") }
+.ck.mix .bx::after { content: ""; position: absolute; left: 2px; top: 4px; width: 6px; height: 2px; background: var(--ink) }
+.ck:active:not(.dis) .bx, .rd:active:not(.dis) .dot { background: #8c8c8c; box-shadow: inset 1px 1px 0 var(--sh2), inset -1px -1px 0 #a8a8a8 }
+.rd .dot { width: 12px; height: 12px; border: 1px solid var(--ink); border-radius: 50%; background: var(--face); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh); position: relative; flex: none }
+.rd.on .dot { background: #8c8c8c; box-shadow: inset 1px 1px 0 var(--sh2), inset -1px -1px 0 #b8b8b8 }
+.rd.on .dot::after { content: ""; position: absolute; left: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1px var(--hi) }
+.ck.dis, .rd.dis { color: var(--dim); cursor: default } .ck.dis .bx, .rd.dis .dot { border-color: var(--dim) }
+.radios-v { display: flex; flex-direction: column; gap: 0 }
+.radios-h { display: flex; gap: 14px; flex-wrap: wrap }
+.radios-under { display: flex; gap: 16px } .radios-under .rd { flex-direction: column; gap: 3px }
+
+/* pop-up menu button: 20 tall, current text left, double triangle right */
+.pop { height: 20px; border: 1px solid var(--ink); border-radius: 4px; background: var(--face); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh);
+  display: inline-flex; align-items: center; gap: 6px; padding: 0 22px 0 7px; position: relative; cursor: pointer; min-width: 120px; white-space: nowrap }
+.pop::after { content: ""; position: absolute; right: 6px; top: 4px; width: 7px; height: 11px;
+  background: no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='11' shape-rendering='crispEdges'%3E%3Cpath d='M3 0h1v1H3zM2 1h3v1H2zM1 2h5v1H1zM0 3h7v1H0zM0 7h7v1H0zM1 8h5v1H1zM2 9h3v1H2zM3 10h1v1H3z'/%3E%3C/svg%3E") }
+.pop.open { background: #8c8c8c; color: var(--hi); box-shadow: inset 1px 1px 0 var(--sh2), inset -1px -1px 0 #a8a8a8 }
+.swatch { width: 18px; height: 10px; border: 1px solid var(--ink); flex: none }
+.field-row { display: grid; grid-template-columns: max-content max-content; gap: 3px 6px; align-items: center }
+.field-row .lab { text-align: right }
+.field-row .cap { grid-column: 2; margin-top: -2px; margin-bottom: 6px }
+
+/* bevel buttons: small bevel (2px), gray outline; on = darker, inverted */
+.bev { min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid #5a5a5a; background: var(--face);
+  box-shadow: inset 1px 1px 0 var(--hi), inset 2px 2px 0 #f0f0f0, inset -1px -1px 0 var(--sh), inset -2px -2px 0 #b4b4b4;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; position: relative }
+.bev.big { width: 46px; height: 40px; flex-direction: column; gap: 1px; padding: 0 }
+.bev.on, .bev:active { background: #9c9c9c; box-shadow: inset 1px 1px 0 var(--sh2), inset 2px 2px 0 #7a7a7a, inset -1px -1px 0 #c8c8c8, inset -2px -2px 0 #b0b0b0 }
+.bev.menu { padding-right: 14px }
+.bev.menu::after { content: ""; position: absolute; right: 4px; bottom: 4px; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 3px solid var(--ink) }
+.bevgroup { display: flex; gap: 0 } .bevgroup .bev + .bev { margin-left: -1px }
+
+/* slider: inset groove, lavender pointed indicator, ticks */
+.sl { position: relative; height: 26px; width: 180px; cursor: pointer; touch-action: none }
+.sl .groove { position: absolute; left: 0; right: 0; top: 5px; height: 5px; background: var(--box); border: 1px solid var(--ink2); box-shadow: inset 1px 1px 0 var(--sh) }
+.sl .thumb { position: absolute; top: 0; width: 11px; height: 15px; margin-left: -5px }
+.sl .thumb svg { display: block }
+.sl .ticks { position: absolute; left: 0; right: 0; top: 18px; height: 4px; display: flex; justify-content: space-between }
+.sl .ticks i { width: 1px; height: 4px; background: var(--ink2) }
+.sl.flat .groove { top: 6px; height: 8px; background: var(--well); box-shadow: none; border: 1px solid var(--ink) }
+.sl.flat .fill { position: absolute; left: 0; top: 6px; height: 8px; background: var(--sel) }
+.sl.flat .thumb { width: 14px; height: 14px; top: 3px; margin-left: -7px; background: var(--face); border: 1px solid var(--ink) }
+.sl.nd .thumb { width: 9px; height: 15px; margin-left: -4px }
+.slrow { display: flex; align-items: flex-start; gap: 6px }
+.slrow .ic { margin-top: 2px }
+
+/* edit text, focus ring, little arrows */
+.et { height: 22px; background: var(--hi); border: 1px solid var(--ink); box-shadow: -1px -1px 0 var(--sh), 1px 1px 0 var(--hi); padding: 0 4px; display: inline-flex; align-items: center; font-weight: 400; min-width: 60px; cursor: text }
+.et.focus { box-shadow: 0 0 0 1px var(--thumb), 0 0 0 2px var(--thumb), -1px -1px 0 var(--sh) }
+.et .caret { width: 1px; height: 12px; background: var(--ink); margin-left: 1px; animation: blink 1s steps(1) infinite }
+@keyframes blink { 50% { opacity: 0 } }
+.et .seg.selseg { background: var(--thumb) }
+.la { width: 13px; height: 23px; display: inline-flex; flex-direction: column; border: 1px solid var(--ink); border-radius: 3px; overflow: hidden; vertical-align: middle; cursor: pointer }
+.la span { flex: 1; background: var(--face); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh); position: relative }
+.la span + span { border-top: 1px solid var(--ink) }
+.la span::after { content: ""; position: absolute; left: 3px; top: 4px; border-left: 3px solid transparent; border-right: 3px solid transparent }
+.la span:first-child::after { border-bottom: 3px solid var(--ink) } .la span:last-child::after { border-top: 3px solid var(--ink); top: 3px }
+.la span:active { background: #8c8c8c }
+
+/* tabs */
+.tabs { display: flex; padding-left: 6px; position: relative; z-index: 1 }
+.tab { position: relative; height: 22px; padding: 0 14px; margin-right: -6px; display: flex; align-items: center; cursor: pointer }
+.tab svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; overflow: visible }
+.tab.on { z-index: 2 }
+.tabpane { background: var(--well); border: 1px solid var(--ink); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh); margin-top: -1px; padding: 12px; min-height: 90px }
+
+/* group boxes */
+.gb { border: 1px solid var(--sh); box-shadow: inset 1px 1px 0 var(--hi), 1px 1px 0 var(--hi); padding: 12px 10px 10px; position: relative; margin-top: 8px }
+.gb > .gt { position: absolute; top: -9px; left: 8px; background: var(--face); padding: 0 3px; display: inline-flex; align-items: center; gap: 4px }
+.gb.sec { border-color: var(--box); box-shadow: none }
+.gb.sec > .gt { font-weight: 400 }
+.eyebrow-old { font-family: var(--mono); font-weight: 400; font-size: 10px; letter-spacing: .06em; color: var(--ink2) }
+
+/* list view */
+.lv { width: 300px; background: var(--hi); border: 1px solid var(--ink); position: relative }
+.lv .hd { display: grid; grid-template-columns: 1fr 96px; height: 17px; background: var(--face); border-bottom: 1px solid var(--ink) }
+.lv .hd span { padding-left: 6px; box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh); display: flex; align-items: center; border-right: 1px solid var(--sh); cursor: pointer }
+.lv .hd span.sorted { background: #a8a8a8; box-shadow: inset 1px 1px 0 #c8c8c8, inset -1px -1px 0 var(--sh2) }
+.lv .r { display: grid; grid-template-columns: 1fr 96px; height: 18px; align-items: center; font-weight: 400; border-bottom: 1px solid #e4e4e4; cursor: pointer }
+.lv .r .c1 { display: flex; align-items: center; gap: 4px; padding-left: calc(4px + var(--lvl, 0) * 14px) }
+.lv .r .c2 { color: var(--ink2); font-size: 10px; padding-left: 6px }
+.lv .r .nm { padding: 0 2px } .lv .r.sel .nm { background: var(--ink); color: var(--hi) }
+.lv .r .c1 .sortbg { background: #ececec }
+.disc { width: 9px; height: 9px; flex: none; cursor: pointer; transition: transform .12s }
+.disc.open { transform: rotate(90deg) }
+@media (prefers-reduced-motion: reduce) { .disc { transition: none } }
+.disc-spacer { width: 9px; flex: none }
+
+/* progress */
+.pb { width: 200px; height: 12px; border: 1px solid var(--ink); background: var(--box); box-shadow: inset 1px 1px 0 var(--sh); position: relative; overflow: hidden }
+.pb .f { position: absolute; left: 0; top: 0; bottom: 0; background: var(--thumb); box-shadow: inset 0 1px 0 #c8c8ff, inset 0 -1px 0 #6a6ad0; border-right: 1px solid var(--ink2) }
+.pb.ind .f { right: 0; border: 0; background: repeating-linear-gradient(-45deg, var(--thumb) 0 4px, #dcdcff 4px 8px); background-size: 11.3px 11.3px; animation: barber 0.6s linear infinite }
+@keyframes barber { to { background-position: 11.3px 0 } }
+.chase { width: 16px; height: 16px; animation: spin 1s steps(8) infinite }
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .pb.ind .f, .chase, .et .caret { animation: none } }
+
+/* scroll bar */
+.sw { display: flex; width: 220px; height: 120px; border: 1px solid var(--ink); background: var(--hi) }
+.sw .content { flex: 1; overflow: hidden; position: relative; font-weight: 400 }
+.sw .content .inner { position: absolute; left: 0; right: 0; top: 0 }
+.sw .content .inner div { height: 18px; padding-left: 6px; display: flex; align-items: center; border-bottom: 1px solid #e8e8e8 }
+.sb { width: 16px; flex: none; border-left: 1px solid var(--ink); display: flex; flex-direction: column; background: var(--track) }
+.sb .tr { flex: 1; position: relative; box-shadow: inset 1px 1px 0 var(--sh), inset -1px 0 0 #c4c4c4; touch-action: none }
+.sb .th { position: absolute; left: 0; right: 0; background: var(--thumb); border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); box-shadow: inset 1px 1px 0 #ccccff, inset -1px -1px 0 #6a6ad0; cursor: grab }
+.sb .th::after { content: ""; position: absolute; left: 4px; right: 4px; top: 50%; height: 7px; margin-top: -4px; background: repeating-linear-gradient(to bottom, #4a4aa8 0 1px, #d0d0ff 1px 2px) }
+.sb .ar { height: 15px; flex: none; border-top: 1px solid var(--ink); background: var(--face); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh); position: relative; cursor: pointer }
+.sb .ar::after { content: ""; position: absolute; left: 4px; top: 5px; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent }
+.sb .ar.up::after { border-bottom: 4px solid var(--ink) } .sb .ar.dn::after { border-top: 4px solid var(--ink) }
+.sb .ar:active { background: #8c8c8c }
+.sb.ends .ar.up { order: -1; border-top: 0; border-bottom: 1px solid var(--ink) }
+.sb.thin { background: transparent; border-left: 0; width: 8px; padding: 2px } .sb.thin .tr { box-shadow: none } .sb.thin .th { border: 0; box-shadow: none } .sb.thin .th::after, .sb.thin .ar { display: none }
+.sb.wide { width: 20px } .sb.wide .ar { height: 19px } .sb.wide .ar::after { left: 6px; top: 7px }
+
+/* window header / placard */
+.hdr { height: 18px; background: var(--face); border: 1px solid var(--ink); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh); display: flex; align-items: center; justify-content: center; font-weight: 400; font-size: 10px; width: 300px }
+.placard { height: 15px; padding: 0 6px; background: var(--face); border: 1px solid var(--ink); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh); display: inline-flex; align-items: center; font-weight: 400; font-size: 10px; gap: 4px }
+
+/* menus */
+.menu { position: absolute; background: var(--menu); border: 1px solid var(--ink); box-shadow: 2px 2px 0 rgba(0,0,0,.35); padding: 3px 0; z-index: 50; min-width: 120px; font-weight: 650 }
+.menu .mi { height: 18px; display: flex; align-items: center; padding: 0 12px 0 20px; position: relative; white-space: nowrap; gap: 6px; cursor: default }
+.menu .mi .kc { margin-left: auto; padding-left: 20px; font-weight: 400 }
+.menu .mi .ck { position: absolute; left: 6px; min-height: 0 }
+.menu .mi.has-icon { padding-left: 26px } .menu .mi .mico { position: absolute; left: 5px; top: 1px }
+.menu .mi.sub::after { content: ""; position: absolute; right: 6px; top: 5px; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 4px solid currentColor }
+.menu .mi.sub { padding-right: 22px }
+.menu .mi.hl { background: var(--sel); color: var(--hi) }
+.menu .mi.off { color: var(--dim) }
+.menu .sep { height: 1px; background: var(--box); margin: 4px 1px; box-shadow: 0 1px 0 var(--hi) }
+.menu.pop-menu .mi { padding-left: 18px }
+
+/* alerts */
+.alert { background: var(--face); border: 1px solid var(--ink); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh), 3px 3px 0 rgba(0,0,0,.4); padding: 14px 14px 12px; width: 330px; display: grid; grid-template-columns: 32px 1fr; gap: 10px 14px }
+.alert .msg b { display: block; margin-bottom: 4px }
+.alert .msg .small { display: block }
+.alert .btns { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 12px; align-items: center }
+.alert .btns .left { margin-right: auto }
+.alert.movable { padding-top: 0; grid-template-rows: auto } .alert.movable .tb { grid-column: 1/-1; margin: 0 -14px }
+
+/* current (pre-workshop) look, for comparison */
+.seg { display: inline-flex; border: 1.5px solid var(--ink) } .seg span { padding: 2px 9px; border-left: 1.5px solid var(--ink); cursor: pointer; background: var(--hi) } .seg span:first-child { border-left: 0 } .seg span.on { background: var(--sel); color: var(--hi) }
+.oldck { display: inline-flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer } .oldck i { width: 14px; height: 14px; border: 1px solid var(--ink); background: var(--hi) } .oldck.on i { background: var(--sel) }
+
+/* hit-area overlay */
+.hitbox { position: absolute; outline: 1px dashed #e0119d; background: rgba(224,17,157,.08); pointer-events: none; z-index: 40 }
+
+/* window chrome for the desk demo and specimens */
+.win { position: absolute; background: var(--face); border: 1px solid var(--ink); box-shadow: inset -1px -1px 0 var(--sh), 1px 1px 0 rgba(0,0,0,.5); display: flex; flex-direction: column }
+.win.static { position: relative }
+.tb { height: 19px; display: flex; align-items: center; gap: 5px; padding: 0 5px; flex: none; border-bottom: 1px solid var(--ink); background: var(--face); cursor: grab; touch-action: none }
+.tb .stripes { flex: 1; height: 9px; background: repeating-linear-gradient(to bottom, var(--sh) 0 1px, var(--hi) 1px 2px) ; opacity: .9 }
+.tb .ttl { padding: 0 4px; white-space: nowrap }
+.tb .box { width: 11px; height: 11px; border: 1px solid var(--ink); background: var(--face); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--sh); flex: none; position: relative; cursor: pointer }
+.tb .box.zoom::after { content: ""; position: absolute; left: 1px; top: 1px; width: 4px; height: 4px; border: 1px solid var(--ink) }
+.tb .box.coll::after { content: ""; position: absolute; left: 1px; right: 1px; top: 3px; height: 3px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink) }
+.win.inactive .tb .ttl { color: var(--dim) }
+.win .body { padding: 10px; flex: 1; overflow: hidden; position: relative }
+.win.collapsed .body { display: none } .win.collapsed { height: auto !important }
+
+/* the desk */
+.desk { zoom: var(--dz, 1); width: 640px; height: 360px; position: relative; overflow: hidden; color: var(--ink);
+  background-color: var(--desk); background-image: radial-gradient(rgba(255,255,255,.06) 1px, transparent 1.5px); background-size: 6px 6px;
+  font-family: var(--body); font-stretch: 82%; font-size: 12px; line-height: 16px; font-weight: 650; user-select: none; -webkit-user-select: none; touch-action: manipulation }
+.mbar { position: absolute; left: 0; right: 0; top: 0; height: 20px; background: var(--menu); border-bottom: 1px solid var(--ink); display: flex; align-items: stretch; z-index: 30 }
+.mbar .mt { padding: 0 8px; display: flex; align-items: center; gap: 4px; cursor: default }
+.mbar .mt.hl { background: var(--sel); color: var(--hi) }
+.mbar .spacer { flex: 1 }
+.mbar .clock { padding: 0 10px; display: flex; align-items: center; font-weight: 650 }
+.mbar .appm { border-left: 1px solid var(--box) }
+.dicon { position: absolute; width: 72px; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; touch-action: none }
+.dicon .lbl { background: var(--hi); padding: 0 3px; font-weight: 400; font-size: 10px; line-height: 13px }
+.dicon.sel .lbl { background: var(--ink); color: var(--hi) }
+.dicon.sel svg { filter: brightness(.6) }
+.strip { position: absolute; left: 0; bottom: 0; height: 20px; display: flex; background: var(--face); border: 1px solid var(--ink); border-left: 0; z-index: 25 }
+.strip .mod { width: 26px; display: flex; align-items: center; justify-content: center; border-right: 1px solid var(--sh); box-shadow: inset 1px 1px 0 var(--hi); cursor: pointer; position: relative }
+.strip .mod.hl { background: #8c8c8c }
+.strip .end { width: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: inset 1px 1px 0 var(--hi) }
+.strip.collapsed .mod { display: none }
+.balloon { position: absolute; background: var(--hi); border: 1px solid var(--ink); border-radius: 8px; padding: 6px 8px; width: 170px; font-weight: 400; font-size: 10px; line-height: 13px; z-index: 60; box-shadow: 2px 2px 0 rgba(0,0,0,.3) }
+.balloon b { font-weight: 650; font-size: 12px; display: block; margin-bottom: 2px }
+.scrim { position: absolute; inset: 0; z-index: 45; display: flex; align-items: center; justify-content: center }
+.toast { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--note); border: 1px solid var(--ink); padding: 2px 8px; font-weight: 400; z-index: 70; white-space: nowrap }
+</style>
+
+<main>
+<header>
+  <span class="eyebrow">Bench OS · M4½ · Controls and flow respike</span>
+  <h1>Platinum Controls Workshop</h1>
+  <p class="lede">The fonts and the overall look are settled. This page is about the parts that still feel off: the controls and how things flow. Each decision below quotes Apple's Mac OS 8 interface guidelines, shows live options side by side, and marks the one I recommend. Everything here works, so tap, drag and open things.</p>
+  <div class="howto">
+    <span><b>To pick:</b> tap <i>Choose this</i> under an option.</span>
+    <span><b>To push back:</b> type in the note under any decision.</span>
+    <span id="dbstatus" class="status">Connecting…</span>
+  </div>
+  <p class="status">Specimens use Archivo (open). Your device draws the same shapes in your local Chicago and Geneva, which stay off this page.</p>
+</header>
+
+<h2>What's off today</h2>
+<div class="audit">
+  <div><b>Segmented blue bars</b><span>UI scale, wallpaper, chart type and On/Off are web and iPhone idioms. OS 9 has no segmented control; it uses radio buttons, pop-up menus or bevel buttons.</span></div>
+  <div><b>Checkboxes without a check</b><span>A blue-filled square reads as a selected list cell. The guide's checkbox is a 12 px box with a check mark, and the label toggles it.</span></div>
+  <div><b>Sliders drawn as progress bars</b><span>A blue fill with a box thumb. The OS 9 slider is an inset groove with a pointed indicator and tick marks, and never fills.</span></div>
+  <div><b>Scroll bar with nothing to grab</b><span>A lone lavender bar with no track and no arrows. Platinum has a gray track, a ridged thumb in the accent colour, and arrow boxes.</span></div>
+  <div><b>Lowercase mono eyebrows</b><span>Labels like "ui scale" come from the Patchbay dashboards. OS 9 groups settings in titled group boxes, with "Label:" beside each control.</span></div>
+  <div><b>One long Control Panels window</b><span>In OS 9 every panel is its own small window, chosen from a Control Panels submenu under the system menu. Changes apply at once.</span></div>
+  <div><b>The app name is just a label</b><span>On the right of the menubar it should be the Application menu: hide, show all, and switch between running apps.</span></div>
+  <div><b>Long-press shows a balloon</b><span>The closest OS 9 gesture to a long-press is the contextual menu. Balloons were a mode you turned on from the Help menu.</span></div>
+  <div><b>Alerts have no icon</b><span>OS 9 alerts carry a note, caution or stop icon on the left, a bold summary and a smaller explanation.</span></div>
+  <div><b>Control strip of text chips</b><span>The strip's modules are icons, and tapping one opens a small pop-up menu. A tab at the end folds the strip away.</span></div>
+</div>
+
+<h2>Decisions</h2>
+<div id="decisions"></div>
+
+<h2>The kit</h2>
+<p class="lede">Every control the widget library would gain or change, in all its states. Sizes are 1× pixels from the guide; on the device each is 2 × 2 pixels. The dashed boxes show the touch area I'd give each one, at least 22 points (44 pixels).</p>
+<div class="toolbar">
+  <label><input type="checkbox" id="showhits"> Show touch areas</label>
+</div>
+<div class="kit" id="kit"></div>
+
+<h2>Flows</h2>
+<p class="lede">A 640 × 360 point desktop (the device at 2×) with the recommended options in place. Open the system menu (the dial) and go to Control Panels, try the Application menu at the right, hold an icon, or tap the strip in the corner.</p>
+<div class="toolbar">
+  <label><input type="radio" name="holdmode" value="ctx" checked> Hold opens a contextual menu</label>
+  <label><input type="radio" name="holdmode" value="balloon"> Hold shows a balloon</label>
+</div>
+<div class="deskwrap"><div class="desk" id="desk"></div></div>
+<div class="flows">
+  <div><b>Menus are sticky.</b> Tap a title and the menu stays open; tap an item. Press, slide and release also works, as on OS 9.</div>
+  <div><b>Panels apply at once.</b> No OK button. Close the window when you're done.</div>
+  <div><b>Help ▸ Show Balloons</b> turns on balloon help; tap anything to read what it does.</div>
+  <div><b>Windows</b> drag by the title bar. The demo moves them live; the device keeps the outline drag we measured.</div>
+</div>
+
+<h2>Settled, not reopened</h2>
+<ul class="settled">
+  <li>Close box on the left; zoom and collapse boxes on the right</li>
+  <li>Double-tap the title bar to collapse and expand</li>
+  <li>Inactive windows keep their stripes and boxes; only the title dims</li>
+  <li>UI scale defaults to 2×</li>
+  <li>Frames 3 px at 2×</li>
+  <li>Charts fill their windows; the heatmap keeps square pixels</li>
+  <li>Chicago for text, Geneva for numbers (local fonts)</li>
+  <li>Chart style B, all-Platinum, with the Patchbay series colours</li>
+  <li>Bench OS branding and the dial logo</li>
+</ul>
+</main>
+
+<script>
+(() => {
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ---------- tiny pixel icons (original) ---------- */
+const px = (w, h, rects, fill = "#000") => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+const IC = {
+  spkLo: px(10, 10, `<path d="M1 3h2v4H1zM3 2h1v6H3zM4 1h1v8H4z"/>`),
+  spkHi: px(14, 10, `<path d="M1 3h2v4H1zM3 2h1v6H3zM4 1h1v8H4zM7 3h1v4H7zM9 1h1v8H9zM11 0h1v10h-1z"/>`),
+  sunLo: px(10, 10, `<path d="M4 3h2v4H4zM3 4h1v2H3zM6 4h1v2H6z"/>`),
+  sunHi: px(14, 14, `<path d="M5 4h4v6H5zM4 5h1v4H4zM9 5h1v4H9zM6 0h2v2H6zM6 12h2v2H6zM0 6h2v2H0zM12 6h2v2h-2zM2 2h1v1H2zM11 2h1v1h-1zM2 11h1v1H2zM11 11h1v1h-1z"/>`),
+  line: px(20, 14, `<path d="M1 12h18v1H1zM1 1h1v12H1z" fill="#555"/><path d="M2 10h2v1H2zM4 9h2v1H4zM6 7h2v2H6zM8 6h2v1H8zM10 7h2v1h-2zM12 5h2v2h-2zM14 3h2v2h-2zM16 2h2v1h-2z" fill="#1f3fd6"/>`),
+  bars: px(20, 14, `<path d="M1 12h18v1H1z" fill="#555"/><path d="M3 6h3v6H3zM8 3h3v9H8zM13 8h3v4h-3z" fill="#1f3fd6"/>`),
+  hist: px(20, 14, `<path d="M1 12h18v1H1z" fill="#555"/><path d="M2 9h2v3H2zM4 6h2v6H4zM6 3h2v9H6zM8 2h2v10H8zM10 4h2v8h-2zM12 7h2v5h-2zM14 9h2v3h-2zM16 10h2v2h-2z" fill="#7b3fa8"/>`),
+  gauge: px(20, 14, `<path d="M4 11h1v-3h1v-2h1v-1h2v-1h2v1h2v1h1v2h1v3h1v1h-2v-3h-1v-2h-2v-1h-2v1H7v2H6v3H4z" fill="#555"/><path d="M10 11h1v1h-1zM11 9h1v2h-1zM12 7h1v2h-1z" fill="#000"/>`),
+  stat: px(20, 14, `<path d="M2 2h7v1H2zM2 5h10v5H2z" fill="#000"/><path d="M13 9h1v1h-1zM14 8h1v1h-1zM15 9h1v1h-1zM16 6h1v3h-1zM17 5h1v1h-1z" fill="#1f3fd6"/>`),
+  drive: px(32, 24, `<path d="M2 6h28v13H2z" fill="#c4c4c4"/><path d="M2 5h28v1H2zM1 6h1v13H1zM30 6h1v13h-1zM2 19h28v1H2z"/><path d="M3 7h26v1H3z" fill="#fff"/><path d="M5 9h1v4H5zM8 9h1v4H8zM11 9h1v4h-1z" fill="#555"/><path d="M24 15h4v2h-4z" fill="#0b7a5c"/>`),
+  sd: px(24, 28, `<path d="M5 2h12l3 3v21H5z" fill="#2a2a2a"/><path d="M5 1h12v1H5zM4 2h1v24H4zM17 2h1v1h-1zM18 3h1v1h-1zM19 4h1v1h-1zM20 5h1v21h-1zM5 26h15v1H5z"/><path d="M7 3h2v4H7zM10 3h2v4h-2zM13 3h2v4h-2z" fill="#d6b04a"/><path d="M8 13h9v6H8z" fill="#eee"/>`),
+  trash: px(24, 28, `<path d="M5 7h14v18H5z" fill="#d8d8d8"/><path d="M3 5h18v2H3zM9 3h6v2H9zM4 7h1v18H4zM19 7h1v18h-1zM5 25h14v1H5z"/><path d="M8 9h1v14H8zM12 9h1v14h-1zM16 9h1v14h-1z" fill="#777"/>`),
+  dial: px(14, 14, `<path d="M4 1h6v1H4zM2 2h2v1H2zM10 2h2v1h-2zM1 3h1v2H1zM12 3h1v2h-1zM0 5h1v4H0zM13 5h1v4h-1zM1 9h1v2H1zM12 9h1v2h-1zM2 11h2v1H2zM10 11h2v1h-2zM4 12h6v1H4z"/><path d="M4 2h6v1h2v2h1v4h-1v2h-2v1H4v-1H2V9H1V5h1V3h2z" fill="#1f3fd6"/><path d="M6 7h2v1H6zM7 6h1v1H7zM8 5h1v1H8zM9 4h1v1H9z" fill="#fff"/>`),
+  panel: px(16, 16, `<path d="M1 2h14v12H1z" fill="#c4c4c4"/><path d="M1 1h14v1H1zM0 2h1v12H0zM15 2h1v12h-1zM1 14h14v1H1z"/><path d="M3 5h10v1H3zM3 9h10v1H3z" fill="#555"/><path d="M5 4h2v3H5zM9 8h2v3H9z" fill="#9a9aff"/>`),
+  files: px(16, 16, `<path d="M1 4h6l1 1h7v9H1z" fill="#9a9aff"/><path d="M1 3h6v1H1zM0 4h1v10H0zM7 4h1v1H7zM8 5h7v1H8zM15 5h1v9h-1zM1 14h14v1H1z"/>`),
+  dash: px(16, 16, `<path d="M1 1h14v14H1z" fill="#fff"/><path d="M0 0h16v1H0zM0 15h16v1H0zM0 1h1v14H0zM15 1h1v14h-1z"/><path d="M2 11h2v1H2zM4 9h2v2H4zM6 7h2v2H6zM8 8h2v1H8zM10 5h2v3h-2zM12 3h2v2h-2z" fill="#1f3fd6"/>`),
+  note: px(16, 16, `<path d="M2 1h12v14H2z" fill="#ffffcc"/><path d="M2 0h12v1H2zM1 1h1v14H1zM14 1h1v14h-1zM2 15h12v1H2z"/><path d="M4 4h8v1H4zM4 7h8v1H4zM4 10h6v1H4z" fill="#777"/>`),
+  lua: px(16, 16, `<path d="M3 3h10v10H3z" fill="#1f3fd6"/><path d="M5 5h1v6H5zM6 10h3v1H6zM10 8h3v3h-3z" fill="#fff"/>`),
+  lock: px(12, 14, `<path d="M3 1h6v1H3zM2 2h1v4H2zM9 2h1v4H9zM1 6h10v7H1z"/><path d="M5 8h2v3H5z" fill="#fff"/>`),
+  vol: px(14, 12, `<path d="M1 4h2v4H1zM3 3h1v6H3zM4 2h1v8H4zM7 4h1v4H7zM9 2h1v8H9z"/>`),
+  sdsmall: px(12, 14, `<path d="M2 1h6l2 2v10H2z" fill="#2a2a2a"/><path d="M3 2h1v3H3zM5 2h1v3H5zM7 2h1v3H7z" fill="#d6b04a"/>`),
+  bright: px(14, 14, `<path d="M5 4h4v6H5zM4 5h1v4H4zM9 5h1v4H9zM6 0h2v2H6zM6 12h2v2H6zM0 6h2v2H0zM12 6h2v2h-2z"/>`),
+  batt: px(18, 10, `<path d="M1 1h14v1H1zM0 2h1v6H0zM15 2h1v6h-1zM1 8h14v1H1zM16 3h2v4h-2z"/><path d="M2 3h9v4H2z" fill="#0b7a5c"/>`),
+  folderS: px(14, 12, `<path d="M1 2h5l1 1h6v8H1z" fill="#9a9aff"/><path d="M1 1h5v1H1zM0 2h1v9H0zM6 2h1v1H6zM7 3h6v1H7zM13 3h1v8h-1zM1 11h12v1H1z"/>`),
+  docS: px(12, 14, `<path d="M1 0h7l3 3v11H1z" fill="#fff"/><path d="M0 0h1v14H0zM1 0h7v1H1zM8 1h1v1H8zM9 2h1v1H9zM10 3h1v11h-1zM1 13h9v1H1z"/><path d="M3 5h6v1H3zM3 8h6v1H3z" fill="#888"/>`),
+  chartS: px(12, 14, `<path d="M1 0h7l3 3v11H1z" fill="#fff"/><path d="M0 0h1v14H0zM1 0h7v1H1zM10 3h1v11h-1zM1 13h9v1H1zM8 1h1v1H8zM9 2h1v1H9z"/><path d="M2 10h2v1H2zM4 8h2v2H4zM6 9h2v1H6zM8 6h1v3H8z" fill="#1f3fd6"/>`),
+  caution: px(32, 32, `<path d="M15 2h2v2h1v3h1v3h1v3h1v3h1v3h1v3h1v3h1v3h1v3H4v-3h1v-3h1v-3h1v-3h1v-3h1v-3h1V10h1V7h1V4h1z" fill="#ffd84a"/><path d="M15 1h2v1h1v3h1v3h1v3h1v3h1v3h1v3h1v3h1v3h1v3h1v2H3v-2h1v-3h1v-3h1v-3h1v-3h1v-3h1v-3h1V8h1V5h1V2h1zM15 3v2h-1v3h-1v3h-1v3h-1v3h-1v3H9v3H8v3H7v3H6v2h20v-2h-1v-3h-1v-3h-1v-3h-1v-3h-1v-3h-1v-3h-1V8h-1V5h-1V3z"/><path d="M15 9h2v11h-2zM15 23h2v3h-2z"/>`),
+  noteA: px(32, 32, `<path d="M4 3h24v18H14l-6 6v-6H4z" fill="#fff"/><path d="M4 2h24v1H4zM3 3h1v18H3zM28 3h1v18h-1zM4 21h4v1H4zM14 21h14v1H14zM8 22h1v5H8zM9 26h1v-1h1v-1h1v-1h1v-1h1v-1h1v1h-1v1h-1v1h-1v1h-1v1h-1v1H9z"/><path d="M15 6h2v2h-2zM15 10h2v8h-2z" fill="#1f3fd6"/>`),
+  stop: px(32, 32, `<path d="M10 2h12l8 8v12l-8 8H10l-8-8V10z" fill="#c42d16"/><path d="M10 1h12v1H10zM22 2h1v1h-1zM23 3h1v1h-1zM24 4h1v1h-1zM25 5h1v1h-1zM26 6h1v1h-1zM27 7h1v1h-1zM28 8h1v1h-1zM29 9h1v1h-1zM30 10h1v12h-1zM9 2h1v1H9zM8 3h1v1H8zM7 4h1v1H7zM6 5h1v1H6zM5 6h1v1H5zM4 7h1v1H4zM3 8h1v1H3zM2 9h1v1H2zM1 10h1v12H1zM10 30h12v1H10z"/><path d="M8 14h16v4H8z" fill="#fff"/>`),
+};
+const disc = open => `<svg class="disc${open ? " open" : ""}" viewBox="0 0 9 9" shape-rendering="crispEdges"><path d="M1 0h1v1h1v1h1v1h1v1h1v1H5v1H4v1H3v1H2v1H1z" fill="#888"/><path d="M0 0h1v9H0zM1 0h1v1H1zM2 1h1v1H2zM3 2h1v1H3zM4 3h1v1H4zM5 4h1v1H5zM4 5h1v1H4zM3 6h1v1H3zM2 7h1v1H2zM1 8h1v1H1z"/></svg>`;
+const thumbSvg = `<svg width="11" height="15" viewBox="0 0 11 15" shape-rendering="crispEdges"><path d="M1 1h9v8l-4.5 5L1 9z" fill="#9a9aff"/><path d="M1 0h9v1H1zM0 1h1v8H0zM10 1h1v8h-1zM1 9h1v1H1zM2 10h1v1H2zM3 11h1v1H3zM4 12h1v1H4zM5 13h1v1H5zM9 9h1v1H9zM8 10h1v1H8zM7 11h1v1H7zM6 12h1v1H6z"/><path d="M1 1h9v1H1zM1 2h1v6H1z" fill="#d6d6ff"/><path d="M9 2h1v7H9z" fill="#5a5ac0"/></svg>`;
+const thumbNd = `<svg width="9" height="15" viewBox="0 0 9 15" shape-rendering="crispEdges"><path d="M0 0h9v15H0z"/><path d="M1 1h7v13H1z" fill="#9a9aff"/><path d="M1 1h7v1H1zM1 2h1v12H1z" fill="#d6d6ff"/><path d="M7 2h1v12H7z" fill="#5a5ac0"/><path d="M3 5h3v1H3zM3 7h3v1H3zM3 9h3v1H3z" fill="#4a4aa8"/></svg>`;
+const chase = `<svg class="chase" viewBox="0 0 16 16" shape-rendering="crispEdges"><path d="M5 1h6v2H5zM2 3h3v2H2zM11 3h3v2h-3zM1 5h2v3H1z"/><path d="M13 5h2v3h-2zM1 8h2v3H1zM13 8h2v3h-2zM2 11h3v2H2zM11 11h3v2h-3zM5 13h6v2H5z" fill="#999"/><path d="M13 6h3v1h-3zM14 7h1v1h-1z"/></svg>`;
+
+/* ---------- control builders (HTML strings; behaviour is delegated) ---------- */
+const btn = (t, o = {}) => `<button type="button" class="btn${o.def ? " def" : ""}${o.dis ? " dis" : ""}" data-hit="1"${o.act ? ` data-act="${o.act}"` : ""}>${esc(t)}</button>`;
+const check = (t, st = "", o = {}) => `<span class="ck ${st}${o.dis ? " dis" : ""}" role="checkbox" aria-checked="${st === "on"}" tabindex="0" data-hit="row"${o.key ? ` data-key="${o.key}"` : ""}><span class="bx"></span><span>${esc(t)}</span></span>`;
+const radios = (items, sel, o = {}) => `<span class="${o.under ? "radios-under" : o.h ? "radios-h" : "radios-v"}" role="radiogroup"${o.key ? ` data-key="${o.key}"` : ""}>${items.map((t, i) =>
+  `<span class="rd${i === sel ? " on" : ""}" role="radio" aria-checked="${i === sel}" tabindex="0" data-hit="row" data-i="${i}"><span class="dot"></span><span>${esc(t)}</span></span>`).join("")}</span>`;
+let popId = 0;
+const POPS = {};
+const pop = (items, sel, o = {}) => { const id = "p" + popId++; POPS[id] = { items, sel, sw: o.sw, key: o.key };
+  return `<span class="pop" data-pop="${id}" data-hit="1" tabindex="0" role="button" aria-haspopup="menu"${o.w ? ` style="min-width:${o.w}px"` : ""}>${o.sw ? `<i class="swatch" style="background:${o.sw[sel]}"></i>` : ""}<span class="pt">${esc(items[sel])}</span></span>`; };
+const bevel = (inner, o = {}) => `<span class="bev${o.on ? " on" : ""}${o.big ? " big" : ""}${o.menu ? " menu" : ""}" data-bev="${o.mode || "push"}" data-hit="1" tabindex="0" role="button"${o.i != null ? ` data-i="${o.i}"` : ""}>${inner}</span>`;
+const bevGroup = (items, sel) => `<span class="bevgroup" role="radiogroup">${items.map((it, i) => bevel(`${it.ic}<span class="small">${esc(it.t)}</span>`, { big: true, mode: "radio", on: i === sel, i })).join("")}</span>`;
+const slider = (v, o = {}) => `<span class="sl${o.flat ? " flat" : ""}${o.nd ? " nd" : ""}" data-sl="1" data-v="${v}" data-ticks="${o.ticks || 0}" data-hit="thumb" style="width:${o.w || 180}px"${o.key ? ` data-key="${o.key}"` : ""} role="slider" aria-valuenow="${v}" aria-valuemin="0" aria-valuemax="100" tabindex="0"><span class="groove"></span>${o.flat ? `<span class="fill"></span>` : ""}<span class="thumb">${o.flat ? "" : o.nd ? thumbNd : thumbSvg}</span>${o.ticks ? `<span class="ticks">${"<i></i>".repeat(o.ticks)}</span>` : ""}</span>`;
+const gbox = (title, body, o = {}) => `<div class="gb${o.sec ? " sec" : ""}"${o.w ? ` style="width:${o.w}px"` : ""}><span class="gt">${title}</span>${body}</div>`;
+const seg = (items, sel) => `<span class="seg" data-seg="1">${items.map((t, i) => `<span class="${i === sel ? "on" : ""}">${esc(t)}</span>`).join("")}</span>`;
+const oldck = (t, on) => `<span class="oldck${on ? " on" : ""}" data-oldck="1"><i></i>${esc(t)}</span>`;
+const timeField = () => `<span class="row" style="gap:4px"><span class="et focus" data-time="1" style="min-width:74px"><span class="seg selseg" data-part="h">9</span>:<span class="seg" data-part="m">54</span>&nbsp;<span class="seg" data-part="ap">PM</span></span><span class="la" data-la="1" data-hit="1"><span data-d="1"></span><span data-d="-1"></span></span></span>`;
+const titlebar = (t, o = {}) => `<div class="tb">${o.noClose ? "" : `<span class="box close" data-close="1"></span>`}<span class="stripes"></span><span class="ttl">${esc(t)}</span><span class="stripes"></span>${o.noZoom ? "" : `<span class="box zoom"></span>`}<span class="box coll" data-coll="1"></span></div>`;
+const alertBox = (kind, title, msg, buttons, def, o = {}) => `<div class="alert${o.movable ? " movable" : ""}" role="alertdialog">${o.movable ? `<div class="tb" style="justify-content:center"><span class="stripes"></span><span class="ttl">${esc(o.movable)}</span><span class="stripes"></span></div>` : ""}<div>${IC[kind]}</div><div class="msg"><b>${esc(title)}</b><span class="small">${esc(msg)}</span></div><div class="btns">${buttons.map((b, i) => `<button type="button" class="btn${i === def ? " def" : ""}${b.left ? " left" : ""}" data-hit="1" data-alertbtn="${i}">${esc(b.t || b)}</button>`).join("")}</div></div>`;
+
+const listView = () => {
+  const rows = [
+    { n: "logs", d: "folder", lvl: 0, folder: true, open: true },
+    { n: "bench-2026-11-28.csv", d: "28 KB", lvl: 1, ic: "chartS" },
+    { n: "bench-2026-11-29.csv", d: "112 KB", lvl: 1, ic: "chartS", sel: true },
+    { n: "dash", d: "folder", lvl: 0, folder: true },
+    { n: "Bench dashboard.dash", d: "1 KB", lvl: 1, ic: "chartS", hidden: true, parent: "dash" },
+    { n: "notes.txt", d: "2 KB", lvl: 0, ic: "docS" },
+  ];
+  return `<div class="lv"><div class="hd"><span class="sorted">Name</span><span>Size</span></div>${rows.map((r, i) =>
+    `<div class="r${r.sel ? " sel" : ""}" data-lvrow="${i}" data-lvl="${r.lvl}"${r.folder ? ` data-folder="${r.n}"` : ""}${r.parent ? ` data-parent="${r.parent}"` : ""} style="--lvl:${r.lvl}${r.hidden ? ";display:none" : ""}"><span class="c1">${r.folder ? disc(r.open) : '<span class="disc-spacer"></span>'}${r.folder ? IC.folderS : IC[r.ic]}<span class="nm">${esc(r.n)}</span></span><span class="c2">${esc(r.d)}</span></div>`).join("")}</div>`;
+};
+const scrollList = (cls = "") => `<div class="sw" data-sw="1"><div class="content"><div class="inner">${["Temperature", "Pressure", "Altitude", "Chip temp", "Accel X", "Accel Y", "Accel Z", "Humidity", "CO₂", "Light", "Battery", "Wi-Fi RSSI"].map(t => `<div>${t}</div>`).join("")}</div></div><div class="sb ${cls}"><span class="tr"><span class="th"></span></span><span class="ar up" data-sa="-1" data-hit="1"></span><span class="ar dn" data-sa="1" data-hit="1"></span></div></div>`;
+const tabs = (names, panes, sel = 0) => `<div data-tabs="1"><div class="tabs">${names.map((n, i) => `<span class="tab${i === sel ? " on" : ""}" data-tab="${i}" data-hit="1"><svg preserveAspectRatio="none"></svg>${esc(n)}</span>`).join("")}</div>${panes.map((p, i) => `<div class="tabpane"${i === sel ? "" : " hidden"}>${p}</div>`).join("")}</div>`;
+const st = (inner, pad) => `<div class="stagewrap"><div class="stage"${pad ? ` style="padding:${pad}"` : ""}>${inner}</div></div>`;
+
+const WALL = ["Classic blue", "Periwinkle weave", "Graphite", "Bench green"];
+const WALLSW = ["#34428e", "#6f73c4", "#55565c", "#2f6b52"];
+const CHARTS = [{ t: "Line", ic: IC.line }, { t: "Bars", ic: IC.bars }, { t: "Histo", ic: IC.hist }, { t: "Gauge", ic: IC.gauge }, { t: "Stat", ic: IC.stat }];
+
+/* ---------- decisions ---------- */
+const DECISIONS = [
+  { id: "enum", title: "Picking one of several", rule: `Radio buttons hold <q>from two to approximately seven items</q>, are static, and <q>display settings; they never initiate an action</q>. A pop-up menu is <q>a list of items the user can select to change the state</q>. Bevel buttons can act as a radio group, with icons.`,
+    opts: [
+      { t: "Split by kind", rec: true, why: "Radio buttons for a short fixed set (UI scale), a pop-up for a longer or growing list (wallpaper), bevel buttons with icons for a tool-like choice (chart type).",
+        spec: `<div class="col" style="gap:10px"><div class="row" style="align-items:flex-start;gap:16px"><span>Scale:</span>${radios(["1×", "1.5×", "2×"], 2)}</div><div class="row"><span>Wallpaper:</span>${pop(WALL, 0, { sw: WALLSW })}</div>${bevGroup(CHARTS, 0)}</div>` },
+      { t: "Pop-up menus everywhere", why: "One control for every choice. Compact and consistent, but every change takes two taps and hides the options.",
+        spec: `<div class="field-row"><span class="lab">Scale:</span>${pop(["1×", "1.5×", "2×"], 2, { w: 80 })}<span class="lab">Wallpaper:</span>${pop(WALL, 0, { sw: WALLSW })}<span class="lab">Chart:</span>${pop(CHARTS.map(c => c.t), 0, { w: 80 })}</div>` },
+      { t: "Keep segmented bars", why: "Today's look. Fast to tap, but it isn't something OS 9 has.",
+        spec: `<div class="col" style="gap:8px">${seg(["1×", "1.5×", "2×"], 2)}${seg(["Classic", "Weave", "Graphite", "Bench"], 0)}${seg(CHARTS.map(c => c.t), 0)}</div>` },
+    ] },
+  { id: "bool", title: "On and off settings", rule: `A checkbox is for binary choices: <q>The user clicks the checkbox or its label to select or deselect it.</q> Avoid negative labels. A mixed state shows when a choice is true for only some items.`,
+    opts: [
+      { t: "Checkbox with a check mark", rec: true, why: "The 12 px box with a check, and the label toggles it. The whole row is the touch target.",
+        spec: `<div class="col" style="gap:2px">${check("Play interface sounds", "on")}${check("Lock touch when the lid closes")}${check("Show seconds in the clock", "mix")}</div>` },
+      { t: "On / Off radio pair", why: "Spells the state out, at the cost of a second control and more room.",
+        spec: `<div class="row"><span>Interface sounds:</span>${radios(["On", "Off"], 0, { h: true })}</div>` },
+      { t: "Keep the blue square", why: "Today's look: a filled square, no check.",
+        spec: `<div class="col" style="gap:6px">${oldck("Play interface sounds", true)}${oldck("Lock touch when the lid closes", false)}</div>` },
+    ] },
+  { id: "slider", title: "Sliders", rule: `The indicator <q>can point in any direction or be nondirectional</q>. Tick marks are labelled so direction is clear. Live feedback updates the value during the drag. The accent colour fills slider indicators. Never use a scroll bar for a setting.`,
+    opts: [
+      { t: "Pointed lavender indicator", rec: true, why: "Inset groove, indicator points at the tick marks, speaker icons at the ends, live while you drag. The whole groove is tappable.",
+        spec: `<div class="slrow"><span class="ic">${IC.spkLo}</span>${slider(60, { ticks: 8, key: "vol" })}<span class="ic">${IC.spkHi}</span></div>` },
+      { t: "Nondirectional indicator", why: "A ridged square thumb, no ticks. Suits continuous settings like brightness.",
+        spec: `<div class="slrow"><span class="ic">${IC.sunLo}</span>${slider(75, { nd: true })}<span class="ic">${IC.sunHi}</span></div>` },
+      { t: "Keep the filled bar", why: "Today's look: a blue fill like a progress bar.",
+        spec: `${slider(60, { flat: true })}` },
+    ] },
+  { id: "panels", title: "Control Panels", rule: `In OS 9 each panel is its own small window, listed in a Control Panels submenu. Inside a panel, tabs split a large one into pages; controls that affect every page sit outside the tabs.`,
+    opts: [
+      { t: "Separate panels from a submenu", rec: true, why: "System menu ▸ Control Panels ▸ Appearance, Display, Sound, Date & Time, Touch & Keyboard. Each is a small fixed window with close and collapse boxes. Try it in Flows below.",
+        spec: `<div style="position:relative;height:150px;width:330px"><div class="menu" style="left:0;top:0;position:absolute"><div class="mi has-icon"><span class="mico">${IC.dial}</span>About Bench OS</div><div class="sep"></div><div class="mi sub hl has-icon"><span class="mico">${IC.panel}</span>Control Panels</div><div class="mi has-icon"><span class="mico">${IC.dash}</span>Dashboards</div><div class="mi has-icon"><span class="mico">${IC.files}</span>Files</div></div><div class="menu" style="left:150px;top:22px;position:absolute"><div class="mi">Appearance</div><div class="mi">Display</div><div class="mi">Sound</div><div class="mi">Date &amp; Time</div><div class="mi">Touch &amp; Keyboard</div></div></div>` },
+      { t: "One window with tabs", why: "One Control Panels window, tabbed like the Appearance panel. Fewer windows, but one window does everything.",
+        spec: tabs(["Display", "Sound", "Desktop"], [`<div class="field-row"><span class="lab">Scale:</span>${radios(["1×", "1.5×", "2×"], 2, { h: true })}</div>`, `<div class="slrow">${IC.spkLo}${slider(60, { w: 140, ticks: 8 })}${IC.spkHi}</div>`, `<div class="field-row"><span class="lab">Wallpaper:</span>${pop(WALL, 0, { sw: WALLSW })}</div>`]) },
+      { t: "Keep one scrolling window", why: "Today's layout: every setting stacked in one long window." , spec: `<div class="col" style="gap:4px"><span class="eyebrow-old">ui scale</span>${seg(["1×", "1.5×", "2×"], 2)}<span class="eyebrow-old">system sounds</span>${seg(["On", "Off"], 0)}</div>` },
+    ] },
+  { id: "appmenu", title: "The Application menu", rule: `The right end of the OS 9 menubar names the frontmost app and opens a menu: hide it, hide the others, show all, then every running app with a check by the front one.`,
+    opts: [
+      { t: "A real menu", rec: true, why: "Switch apps without hunting for windows. Hiding an app hides all its windows; its menus leave the menubar.",
+        spec: `<div style="position:relative;height:130px;width:200px"><div class="menu" style="right:0;top:0"><div class="mi">Hide Dashboards</div><div class="mi">Hide Others</div><div class="mi off">Show All</div><div class="sep"></div><div class="mi has-icon"><span class="mico">${IC.files}</span>Files</div><div class="mi has-icon"><span style="position:absolute;left:-1px;font-weight:700">✓</span><span class="mico">${IC.dash}</span>Dashboards</div><div class="mi has-icon"><span class="mico">${IC.note}</span>Notes</div></div></div>` },
+      { t: "Name only", why: "Today: the label shows which app is in front and does nothing else.", spec: `<div class="row"><span class="placard" style="font-size:12px;font-weight:650;height:20px">Dashboards</span></div>` },
+    ] },
+  { id: "hold", title: "Long-press", rule: `Contextual menus open on Control-click, as a sticky menu at the point of the click. Every item must also exist in the menubar, keep it short, sub-menus one level at most. Balloon help is a mode: <q>Show Balloons</q> lives in the Help menu.`,
+    opts: [
+      { t: "Contextual menu, balloons in Help", rec: true, why: "Hold anything to get its commands (Open, Get Info, Move to Trash). Turn on Help ▸ Show Balloons to explain controls when tapped. Try both in Flows.",
+        spec: `<div style="position:relative;height:110px;width:220px"><div class="dicon" style="left:4px;top:6px">${IC.sd}<span class="lbl">microSD</span></div><div class="menu" style="left:52px;top:30px"><div class="mi">Open</div><div class="mi">Get Info</div><div class="sep"></div><div class="mi">Eject “microSD”</div></div></div>` },
+      { t: "Balloon on long-press", why: "Today's Files draft: hold explains the item. No contextual commands.",
+        spec: `<div style="position:relative;height:110px;width:250px"><div class="dicon" style="left:4px;top:40px">${IC.sd}<span class="lbl">microSD</span></div><div class="balloon" style="left:70px;top:0"><b>microSD</b>A removable card, 31.9 GB, 30.4 GB free. Double-tap to open.</div></div>` },
+      { t: "Contextual menu, no balloons", why: "Simplest. Help would come from a Help app instead.", spec: `<div class="small" style="max-width:220px">Same hold menu as the first option, with no Show Balloons item.</div>` },
+    ] },
+  { id: "rename", title: "Renaming", rule: `In the OS 9 Finder you click the name of a selected icon, wait a moment, and type. Get Info shows the same name in an edit field.`,
+    opts: [
+      { t: "In place, and in Get Info", rec: true, why: "Tap the name of an item that's already selected and it becomes an edit field; Enter keeps it, Esc cancels. Get Info can rename too.",
+        spec: `<div class="dicon" style="position:relative;width:110px">${IC.drive}<span class="et focus" style="height:16px;min-width:0;font-size:10px;padding:0 2px">Bench data<span class="caret"></span></span></div>` },
+      { t: "Get Info only", why: "Today's Files draft. Fewer accidental renames on touch; one more step every time.", spec: `<div class="small">Select ▸ File ▸ Get Info ▸ edit the name ▸ Rename</div>` },
+    ] },
+  { id: "alert", title: "Alerts", rule: `Alerts hold <q>only icon, text, buttons</q>. Note (information), caution (could lose data, always OK and Cancel) and stop (can't be done). A bold summary, a smaller explanation. Return and Enter press the default button; Esc and Ctrl-. press Cancel.`,
+    opts: [
+      { t: "Icon, summary, explanation", rec: true, why: "Original icons. Buttons bottom-right, default on the right with its ring, Cancel to its left, a third choice like Don't Save far left.",
+        spec: alertBox("caution", "Save changes to “Bench dashboard” before closing?", "If you don't save, your layout changes are lost.", [{ t: "Don't Save", left: true }, "Cancel", "Save"], 2) },
+      { t: "Today's alert", why: "Title and message, no icon.", spec: `<div class="alert" style="grid-template-columns:1fr"><div class="msg"><b>Restart Bench OS?</b><span class="small">Open windows close.</span></div><div class="btns">${btn("Cancel")}${btn("Restart", { def: true })}</div></div>` },
+    ] },
+  { id: "destructive", title: "Default button for Empty Trash", rule: `The default should be <q>the one that the user is most likely to click</q>. If that's destructive, <q>consider defining the Cancel button as the default</q>.`,
+    opts: [
+      { t: "Empty Trash is default", rec: true, why: "Matches OS 9's Finder. You asked for it on purpose; Enter finishes it.",
+        spec: alertBox("caution", "Empty the Trash?", "This permanently removes 3 items (1.2 MB). You can't undo this.", ["Cancel", "Empty Trash"], 1) },
+      { t: "Cancel is default", why: "Safer: Enter backs out, you tap Empty Trash deliberately.", spec: alertBox("caution", "Empty the Trash?", "This permanently removes 3 items (1.2 MB). You can't undo this.", ["Empty Trash", "Cancel"], 1) },
+    ] },
+  { id: "scroll", title: "Scroll bars", rule: `A gray shaft with arrows in boxes, and an indicator that shows where you are, in the accent colour. You can always drag the content itself by touch as well.`,
+    opts: [
+      { t: "Full bar, arrows together", rec: true, why: "Gray track, ridged lavender thumb sized to the view, both arrows at the bottom (OS 9's “smart scrolling”). 16 points wide.", spec: scrollList() },
+      { t: "Arrows at each end", why: "The classic layout: up arrow at the top, down at the bottom.", spec: scrollList("ends") },
+      { t: "Wider, 20 points", why: "Same parts, easier to hit with a finger, takes more width from every window.", spec: scrollList("wide") },
+      { t: "Thumb only", why: "Today's look: a thin bar, drag-to-scroll does the rest.", spec: scrollList("thin") },
+    ] },
+  { id: "menus", title: "Menus", rule: `Sticky menus: <q>a click shorter than the double-click interval leaves the menu open</q>; holding gives press-drag-release. Menus close after 15 seconds untouched. The pop-up's current item gets a checkmark and opens over the button.`,
+    opts: [
+      { t: "Sticky, plus checkmarks and ellipses", rec: true, why: "Tap to open and tap an item, or slide and release. Current states get a ✓ (View ▸ ✓ as List). Items that open a window end in … (Get Info…).",
+        spec: `<div style="position:relative;height:150px;width:210px"><div class="menu" style="left:0;top:0"><div class="mi">as Icons</div><div class="mi"><span style="position:absolute;left:6px;font-weight:700">✓</span>as List</div><div class="sep"></div><div class="mi">Sort by Name</div><div class="mi">Sort by Date</div><div class="sep"></div><div class="mi hl">View Options… <span class="kc">Ctrl J</span></div><div class="mi off">Clean Up</div></div></div>` },
+      { t: "Press-drag-release only", why: "Menus close when you lift your finger. Precise with a mouse, fiddly by touch.", spec: `<div class="small" style="max-width:210px">Hold the title, slide to the item, lift. Lifting anywhere else cancels.</div>` },
+    ] },
+  { id: "shortcut", title: "Shortcut labels in menus", rule: `OS 9 shows a command symbol and a letter. The Tab5 keyboard has Ctrl and Alt, so the label should name the key you actually press.`,
+    opts: [
+      { t: "Ctrl N", rec: true, why: "Today's label: names the key printed on the keyboard.", spec: `<div class="menu" style="position:relative"><div class="mi">New Folder <span class="kc">Ctrl N</span></div><div class="mi">Get Info… <span class="kc">Ctrl I</span></div></div>` },
+      { t: "⌃N", why: "One glyph, tighter, closer to the OS 9 look; you learn that ⌃ means Ctrl.", spec: `<div class="menu" style="position:relative"><div class="mi">New Folder <span class="kc">⌃N</span></div><div class="mi">Get Info… <span class="kc">⌃I</span></div></div>` },
+    ] },
+  { id: "labels", title: "Labels and grouping", rule: `Primary group boxes are etched 2 px lines with a title; secondary ones a 1 px line, for nested settings. A static label sits 5 px from the control it names.`,
+    opts: [
+      { t: "Group boxes and “Label:”", rec: true, why: "Titled groups like General Controls; right-aligned labels with a colon beside pop-ups and a small caption under them, like the Appearance panel.",
+        spec: `${gbox("Desktop", `<div class="field-row"><span class="lab">Wallpaper:</span>${pop(WALL, 0, { sw: WALLSW })}<span class="cap small">fills the desktop behind every window</span><span class="lab">Highlight:</span>${pop(["Blue", "Lavender", "Graphite"], 0, { sw: ["#1f3fd6", "#9a9aff", "#55565c"] })}<span class="cap small">for selected text and menus</span></div>`, { w: 290 })}` },
+      { t: "Keep mono eyebrows", why: "Today's look: lowercase monospaced captions over each control, from Patchbay.", spec: `<div class="col" style="gap:4px"><span class="eyebrow-old">wallpaper</span>${seg(["Classic", "Weave", "Graphite"], 0)}</div>` },
+    ] },
+  { id: "strip", title: "Control strip", rule: `OS 9's strip is a row of icon modules at the bottom-left; each opens a small pop-up menu. A tab at the end folds it away.`,
+    opts: [
+      { t: "Icon modules with pop-ups", rec: true, why: "Volume, brightness, touch lock, microSD, battery. Tap one for a menu with the current setting checked. Try it in Flows.", spec: `<div class="row" style="gap:0;height:20px;border:1px solid #000;width:max-content;background:var(--face)">${[IC.vol, IC.bright, IC.lock, IC.sdsmall, IC.batt].map(i => `<span style="width:26px;height:18px;display:flex;align-items:center;justify-content:center;border-right:1px solid #808080">${i}</span>`).join("")}<span style="width:10px"></span></div>` },
+      { t: "Keep text chips", why: "Today's strip: “touch lock off · vol 60 · sd 30.4 gb free”.", spec: `<span class="placard" style="font-size:11px">touch lock off │ vol 60 │ sd 30.4 gb free</span>` },
+    ] },
+  { id: "hit", title: "Touch targets", rule: `The guide's sizes assume a mouse: a 12 px checkbox is 24 device pixels at 2×, about 2 mm on this panel. A finger needs about 44 pixels.`,
+    opts: [
+      { t: "Guide sizes, padded touch areas", rec: true, why: "Draw every control at its OS 9 size; make the touch area at least 22 points (44 px) by taking the whole row, the label, or slack around the control. The look stays authentic.",
+        spec: `<div class="col" data-showhits="1" style="gap:4px;padding:4px">${check("Play interface sounds", "on")}${radios(["Slow", "Fast"], 0, { h: true })}<div class="row" style="gap:16px">${btn("Cancel")}${btn("OK", { def: true })}</div></div>` },
+      { t: "Bigger controls", why: "Scale controls up (16 pt checkboxes, 24 pt buttons). Easier to see as targets, but they stop looking like OS 9 and eat room.",
+        spec: `<div class="col" style="gap:8px;zoom:1.35">${check("Play interface sounds", "on")}<div class="row">${btn("Cancel")}${btn("OK", { def: true })}</div></div>` },
+    ] },
+];
+
+const decHost = $("#decisions");
+decHost.innerHTML = DECISIONS.map((d, n) => `<section class="dec" id="dec-${d.id}">
+  <div class="dec-head"><span class="n">${String(n + 1).padStart(2, "0")}</span><h3>${esc(d.title)}</h3></div>
+  <p class="rule">${d.rule}</p>
+  <div class="opts">${d.opts.map((o, i) => `<div class="opt" data-dec="${d.id}" data-opt="${i}">
+    <div class="opt-top"><span class="tag">${"ABCD"[i]}</span><span class="t">${esc(o.t)}</span>${o.rec ? '<span class="rec-badge">Recommended</span>' : ""}</div>
+    <div>${st(o.spec)}<p class="why">${esc(o.why)}</p></div>
+    <button type="button" class="choose" data-choose="${d.id}:${i}">Choose this</button></div>`).join("")}</div>
+  <div class="note"><label for="note-${d.id}">Note on “${esc(d.title)}”</label><textarea id="note-${d.id}" data-note="${d.id}" rows="1" placeholder="Optional: what to change, or why"></textarea></div>
+</section>`).join("");
+
+/* ---------- the kit ---------- */
+const KIT = [
+  { t: "Push buttons", spec: "20 pt tall, 58 pt minimum width, 4 pt corners. Default ring 3 pt outside the button. Pressed: dark, inverted bevel. Touch area +1 pt each side.",
+    html: `<div class="row" style="gap:16px">${btn("Cancel")}${btn("OK", { def: true })}${btn("Disabled", { dis: true })}</div>` },
+  { t: "Checkboxes", spec: "12 pt box, 18 pt row, 5 pt to the label. On, off, mixed, disabled. The row is the touch target (22 pt with spacing).",
+    html: `<div class="col" style="gap:4px">${check("Show desktop when in background", "on")}${check("Warn before emptying the Trash")}${check("Some of the selected files", "mix")}${check("Unavailable", "", { dis: true })}</div>` },
+  { t: "Radio buttons", spec: "12 pt circle, same row rules as checkboxes. Two to about seven per group, settings only.",
+    html: `<div class="row" style="gap:24px;align-items:flex-start">${radios(["Folder set by the app", "Last folder used", "Documents folder"], 1)}${radios(["Off", "1", "2", "3"], 2, { under: true })}</div>` },
+  { t: "Pop-up menu buttons", spec: "20 pt tall, current item on the left, double triangle on the right. Opens with the current item over the button and checked.",
+    html: `<div class="field-row"><span class="lab">Appearance:</span>${pop(["Bench platinum", "Bench graphite"], 0, { w: 150 })}<span class="cap small">for menus, windows and controls</span><span class="lab">Highlight:</span>${pop(["Blue", "Lavender", "Graphite", "Green"], 1, { sw: ["#1f3fd6", "#9a9aff", "#55565c", "#2f6b52"], w: 150 })}<span class="cap small">for selected text</span><span class="lab">Window:</span>${pop(["1 minute", "10 minutes", "1 hour", "24 hours"], 1, { w: 150 })}</div>` },
+  { t: "Bevel buttons", spec: "Small bevel 2 pt. Push, toggle, radio group, or with a menu (corner arrow). Tool palettes use 22 × 22 pt.",
+    html: `<div class="col" style="gap:10px">${bevGroup(CHARTS, 0)}<div class="row" style="gap:12px">${bevel(IC.lock, { mode: "toggle" })}${bevel('<span class="small">Lavender</span>', { menu: true })}${bevel('<span>Record</span>')}</div></div>` },
+  { t: "Sliders", spec: "Inset groove 5 pt, pointed indicator 11 × 15 pt in the accent colour, tick marks below. Live while dragging; tap the groove to jump.",
+    html: `<div class="col" style="gap:8px"><div class="slrow"><span class="ic">${IC.spkLo}</span>${slider(60, { ticks: 8 })}<span class="ic">${IC.spkHi}</span></div><div class="slrow"><span class="ic">${IC.sunLo}</span>${slider(75, { nd: true })}<span class="ic">${IC.sunHi}</span></div></div>` },
+  { t: "Edit text and little arrows", spec: "22 pt field, white, 1 pt black line plus an inset edge. Focus ring 2 pt lavender. Little arrows 13 × 23 pt; hold to repeat; Up and Down keys work too.",
+    html: `<div class="col" style="gap:10px"><div class="row" style="gap:6px"><span>Name:</span><span class="et focus" style="min-width:150px">Bench data<span class="caret"></span></span></div><div class="row" style="gap:6px"><span>Time:</span>${timeField()}</div><div class="row" style="gap:6px"><span>Unfocused:</span><span class="et" style="min-width:110px">1013.25 hPa</span></div></div>` },
+  { t: "Tabs", spec: "Slanted tabs on a beveled pane; the selected tab joins the pane. Controls that affect every tab sit outside it.",
+    html: tabs(["Appearance", "Desktop", "Sound"], [`<div class="col">${check("Collapse windows on title double-tap", "on")}${check("Smooth font edges", "on")}</div>`, `<div class="field-row"><span class="lab">Wallpaper:</span>${pop(WALL, 0, { sw: WALLSW })}</div>`, `<div class="col">${check("Play interface sounds", "on")}<div class="field-row"><span class="lab">Sound set:</span>${pop(["Bench", "Quiet", "None"], 0, { w: 100 })}</div></div>`]) },
+  { t: "Group boxes", spec: "Primary: etched 2 pt, bold title on the line. Secondary: 1 pt, plain title, for nested settings. A checkbox can title a group that can be turned off.",
+    html: `<div class="col" style="gap:14px">${gbox("Shut-down warning", check("Warn if the Tab5 was switched off improperly", "on"), { w: 300 })}${gbox(check("Record to microSD", "on").replace('data-hit="row"', ""), `<div class="col">${radios(["Every second", "Every 10 seconds"], 0)}</div>`, { w: 300 })}${gbox("Advanced", `<span class="small">Secondary group for nested detail.</span>`, { sec: true, w: 300 })}</div>` },
+  { t: "List view", spec: "Disclosure triangles (5 pt to the icon), the sorted column header darker, the selected name inverted. Tap a header to sort.",
+    html: listView() },
+  { t: "Progress", spec: "12 pt tall. Determinate fills left to right in the accent colour; indeterminate is a spinning striped bar; the chasing arrows mark background work.",
+    html: `<div class="col" style="gap:10px"><div class="pb" data-pb="1"><span class="f" style="width:40%"></span></div><div class="pb ind"><span class="f"></span></div><div class="row" style="gap:6px">${chase}<span class="small">Updating “logs”…</span></div></div>` },
+  { t: "Scroll bar", spec: "16 pt wide. Track inset gray, thumb lavender with ridges and sized to the view, arrows 15 pt. Drag the thumb, tap the track to page, tap an arrow to step.",
+    html: scrollList() },
+  { t: "Window header and placard", spec: "The header strip under the title bar (“N items, X available”); a placard holds small info beside a scroll bar.",
+    html: `<div class="col" style="gap:10px"><div class="hdr">12 items, 28.4 GB available</div><span class="placard">100% ▾</span></div>` },
+  { t: "Alert icons", spec: "Original 32 pt icons: note, caution, stop. Summary in bold, explanation in the small font.",
+    html: `<div class="col" style="gap:12px">${alertBox("noteA", "The copy is finished.", "12 files went to “microSD ▸ logs”.", ["OK"], 0)}${alertBox("stop", "Bench OS can't open “track.mp4”.", "No app can play this kind of file yet.", ["OK"], 0)}</div>` },
+];
+$("#kit").innerHTML = KIT.map(k => `<figure><figcaption><b>${esc(k.t)}</b></figcaption>${st(k.html)}<div class="spec">${esc(k.spec)}</div></figure>`).join("");
+
+/* ---------- geometry under CSS zoom ---------- */
+const zoomOf = el => { const r = el.getBoundingClientRect(); return el.offsetWidth ? r.width / el.offsetWidth : 1; };
+const stageOf = el => el.closest(".desk, .stage");
+const local = (e, host) => { const r = host.getBoundingClientRect(), z = zoomOf(host); return { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z }; };
+const rel = (el, host) => { let x = 0, y = 0, n = el; while (n && n !== host) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; } return { x, y, w: el.offsetWidth, h: el.offsetHeight }; };
+
+/* ---------- menus ---------- */
+let openMenus = [];
+function closeMenus(depth = 0) { openMenus.splice(depth).forEach(m => { m.el.remove(); m.onClose && m.onClose(); }); }
+function buildMenu(host, items, x, y, opts = {}) {
+  const el = document.createElement("div");
+  el.className = "menu" + (opts.cls ? " " + opts.cls : "");
+  el.setAttribute("role", "menu");
+  items.forEach((it, i) => {
+    if (it === "-") { const s = document.createElement("div"); s.className = "sep"; el.appendChild(s); return; }
+    const mi = document.createElement("div");
+    mi.className = "mi" + (it.sub ? " sub" : "") + (it.off ? " off" : "") + (it.icon ? " has-icon" : "");
+    mi.setAttribute("role", "menuitem");
+    if (it.icon) { const s = document.createElement("span"); s.className = "mico"; s.innerHTML = it.icon; mi.appendChild(s); }
+    if (it.checked) { const c = document.createElement("span"); c.textContent = "✓"; c.style.cssText = `position:absolute;left:${it.icon ? 14 : 6}px;font-weight:700`; if (it.icon) c.style.left = "-1px"; mi.appendChild(c); }
+    if (it.swatch) { const s = document.createElement("i"); s.className = "swatch"; s.style.background = it.swatch; mi.appendChild(s); }
+    mi.appendChild(document.createTextNode(it.t));
+    if (it.kc) { const k = document.createElement("span"); k.className = "kc"; k.textContent = it.kc; mi.appendChild(k); }
+    mi._item = it; mi._i = i;
+    el.appendChild(mi);
+  });
+  host.appendChild(el);
+  const hw = host.offsetWidth || host.scrollWidth, hh = host.offsetHeight || host.scrollHeight;
+  if (opts.alignRight) x -= el.offsetWidth;
+  x = Math.max(0, Math.min(x, hw - el.offsetWidth - 3));
+  if (!opts.noClampY) y = Math.max(0, Math.min(y, Math.max(0, hh - el.offsetHeight - 3)));
+  el.style.left = x + "px"; el.style.top = y + "px";
+  const m = { el, items, depth: opts.depth || 0, onClose: opts.onClose, onPick: opts.onPick, host };
+  openMenus.push(m);
+  el._menu = m;
+  return m;
+}
+function highlight(mi) {
+  const menu = mi.parentElement._menu;
+  $$(".mi.hl", mi.parentElement).forEach(x => x !== mi && x.classList.remove("hl"));
+  if (mi._item.off) return;
+  mi.classList.add("hl");
+  closeMenus(openMenus.indexOf(menu) + 1);
+  if (mi._item.sub) {
+    const p = rel(mi, menu.host);
+    buildMenu(menu.host, mi._item.sub, p.x + mi.parentElement.offsetWidth - 3, p.y - 3, { depth: menu.depth + 1, onPick: menu.onPick });
+  }
+}
+function pick(mi) {
+  const it = mi._item, menu = mi.parentElement._menu;
+  if (it.off || it.sub) return;
+  let n = 2; const blink = () => { mi.classList.toggle("hl"); if (--n > 0) setTimeout(blink, 50); else { const cb = menu.onPick; closeMenus(); if (it.fn) it.fn(); else if (cb) cb(it, mi._i); } };
+  if (reduced) { const cb = menu.onPick; closeMenus(); it.fn ? it.fn() : cb && cb(it, mi._i); } else blink();
+  sound("click");
+}
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let menuDrag = null;   // {startMs, moved}
+document.addEventListener("pointermove", e => {
+  if (!openMenus.length) return;
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const mi = el && el.closest(".menu .mi");
+  if (mi && (menuDrag || e.pointerType === "mouse")) { highlight(mi); if (menuDrag) menuDrag.moved = true; }
+});
+document.addEventListener("pointerup", e => {
+  if (!menuDrag) return;
+  const held = performance.now() - menuDrag.start;
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const mi = el && el.closest(".menu .mi");
+  if (mi && (menuDrag.moved || held > 400)) pick(mi);
+  else if (!mi && held > 400 && menuDrag.moved) closeMenus();
+  menuDrag = null;
+});
+document.addEventListener("pointerdown", e => {
+  if (!openMenus.length) return;
+  if (e.target.closest(".menu")) return;
+  if (e.target.closest(".mbar .mt, .pop, .strip .mod")) return;
+  closeMenus();
+  $$(".mt.hl, .pop.open, .mod.hl").forEach(x => x.classList.remove("hl", "open"));
+}, true);
+document.addEventListener("click", e => {
+  const mi = e.target.closest(".menu .mi");
+  if (!mi) return;
+  if (mi._item.sub) { highlight(mi); return; }
+  pick(mi);
+});
+
+/* pop-up menu buttons */
+document.addEventListener("pointerdown", e => {
+  const p = e.target.closest(".pop");
+  if (!p || e.button > 0) return;
+  e.preventDefault();
+  const host = stageOf(p), d = POPS[p.dataset.pop];
+  if (p.classList.contains("open")) { closeMenus(); p.classList.remove("open"); return; }
+  closeMenus();
+  p.classList.add("open");
+  const r = rel(p, host);
+  const items = d.items.map((t, i) => ({ t, checked: i === d.sel, swatch: d.sw && d.sw[i] }));
+  const m = buildMenu(host, items, r.x, 0, { cls: "pop-menu", noClampY: true, onClose: () => p.classList.remove("open"),
+    onPick: (it, i) => { d.sel = i; $(".pt", p).textContent = d.items[i]; const sw = $(".swatch", p); if (sw) sw.style.background = d.sw[i]; if (d.key === "wall") setWall(i); } });
+  const cur = $$(".mi", m.el)[d.sel];
+  m.el.style.minWidth = p.offsetWidth + "px";
+  m.el.style.top = (r.y - cur.offsetTop + (r.h - cur.offsetHeight) / 2) + "px";
+  highlight(cur);
+  menuDrag = { start: performance.now(), moved: false };
+});
+
+/* ---------- checkbox, radio, bevel, segmented, tabs, disclosure ---------- */
+document.addEventListener("click", e => {
+  const c = e.target.closest(".ck:not(.dis)");
+  if (c && !c.closest(".menu")) { const on = !c.classList.contains("on"); c.classList.remove("mix"); c.classList.toggle("on", on); c.setAttribute("aria-checked", on); sound("click"); if (c.dataset.key) onSetting(c.dataset.key, on); return; }
+  const r = e.target.closest(".rd:not(.dis)");
+  if (r) { $$(".rd", r.parentElement).forEach(x => { x.classList.toggle("on", x === r); x.setAttribute("aria-checked", x === r); }); sound("click"); return; }
+  const b = e.target.closest(".bev");
+  if (b) {
+    if (b.dataset.bev === "toggle") b.classList.toggle("on");
+    if (b.dataset.bev === "radio") $$(".bev", b.parentElement).forEach(x => x.classList.toggle("on", x === b));
+    sound("click"); return;
+  }
+  const sg = e.target.closest(".seg > span");
+  if (sg) { $$("span", sg.parentElement).forEach(x => x.classList.toggle("on", x === sg)); return; }
+  const oc = e.target.closest(".oldck");
+  if (oc) { oc.classList.toggle("on"); return; }
+  const tb = e.target.closest(".tab");
+  if (tb) { const host = tb.closest("[data-tabs]"); const i = +tb.dataset.tab; $$(".tab", host).forEach((t, k) => t.classList.toggle("on", k === i)); $$(":scope > .tabpane", host).forEach((p, k) => p.hidden = k !== i); drawTabs(host); sound("click"); return; }
+  const dc = e.target.closest(".lv .disc");
+  if (dc) { const row = dc.closest(".r"); const open = !dc.classList.contains("open"); dc.classList.toggle("open", open); $$(`.r[data-parent="${row.dataset.folder}"]`, row.parentElement).forEach(x => x.style.display = open ? "" : "none"); return; }
+  const lr = e.target.closest(".lv .r");
+  if (lr) { $$(".r", lr.parentElement).forEach(x => x.classList.toggle("sel", x === lr)); return; }
+  const hd = e.target.closest(".lv .hd span");
+  if (hd) { $$("span", hd.parentElement).forEach(x => x.classList.toggle("sorted", x === hd)); return; }
+});
+document.addEventListener("keydown", e => {
+  const t = e.target;
+  if ((e.key === " " || e.key === "Enter") && t.matches && t.matches(".ck, .rd, .bev, .tab")) { e.preventDefault(); t.click(); }
+});
+function drawTabs(host) {
+  $$(".tab", host).forEach(t => {
+    const w = t.offsetWidth, h = t.offsetHeight, on = t.classList.contains("on");
+    const svg = $("svg", t); svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    const fill = on ? "#eeeeee" : "#c4c4c4";
+    svg.innerHTML = `<path d="M0.5 ${h} L6.5 2.5 Q7 0.5 9 0.5 L${w - 9} 0.5 Q${w - 7} 0.5 ${w - 6.5} 2.5 L${w - 0.5} ${h}" fill="${fill}" stroke="#000"/>` +
+      `<path d="M2.5 ${h - 1} L7.5 3.5 Q8 1.5 9.5 1.5 L${w - 10} 1.5" fill="none" stroke="#fff"/>` + (on ? `<path d="M1 ${h - 0.5} H${w - 1}" stroke="${fill}" stroke-width="2"/>` : "");
+  });
+}
+
+/* ---------- sliders ---------- */
+function setSlider(s, v) {
+  v = Math.max(0, Math.min(100, Math.round(v)));
+  s.dataset.v = v; s.setAttribute("aria-valuenow", v);
+  const w = s.offsetWidth, x = v / 100 * w;
+  $(".thumb", s).style.left = x + "px";
+  const f = $(".fill", s); if (f) f.style.width = x + "px";
+  if (s.dataset.key) onSetting(s.dataset.key, v);
+}
+document.addEventListener("pointerdown", e => {
+  const s = e.target.closest(".sl");
+  if (!s) return;
+  e.preventDefault();
+  s.setPointerCapture(e.pointerId);
+  const ticks = +s.dataset.ticks;
+  const at = ev => { const p = local(ev, s); let v = p.x / s.offsetWidth * 100; if (ticks > 1 && !ev.shiftKey) { const step = 100 / (ticks - 1); const snap = Math.round(v / step) * step; if (Math.abs(snap - v) < 3) v = snap; } setSlider(s, v); };
+  at(e);
+  const mv = ev => at(ev), up = () => { s.removeEventListener("pointermove", mv); s.removeEventListener("pointerup", up); s.removeEventListener("pointercancel", up); sound("click"); };
+  s.addEventListener("pointermove", mv); s.addEventListener("pointerup", up); s.addEventListener("pointercancel", up);
+});
+document.addEventListener("keydown", e => {
+  const s = e.target.closest && e.target.closest(".sl");
+  if (!s) return;
+  if (e.key === "ArrowRight" || e.key === "ArrowUp") { setSlider(s, +s.dataset.v + 5); e.preventDefault(); }
+  if (e.key === "ArrowLeft" || e.key === "ArrowDown") { setSlider(s, +s.dataset.v - 5); e.preventDefault(); }
+});
+
+/* ---------- little arrows / time field ---------- */
+document.addEventListener("pointerdown", e => {
+  const a = e.target.closest(".la > span");
+  if (!a) return;
+  e.preventDefault();
+  const f = a.closest(".row").querySelector("[data-time]");
+  const step = () => {
+    const segp = $(".selseg", f) || $(".seg", f), d = +a.dataset.d;
+    if (segp.dataset.part === "h") { let h = +segp.textContent + d; h = h > 12 ? 1 : h < 1 ? 12 : h; segp.textContent = h; }
+    else if (segp.dataset.part === "m") { let m = (+segp.textContent + d + 60) % 60; segp.textContent = String(m).padStart(2, "0"); }
+    else segp.textContent = segp.textContent === "AM" ? "PM" : "AM";
+  };
+  step();
+  let t = setTimeout(function rep() { step(); t = setTimeout(rep, 90); }, 400);
+  const stop = () => { clearTimeout(t); document.removeEventListener("pointerup", stop); document.removeEventListener("pointercancel", stop); };
+  document.addEventListener("pointerup", stop); document.addEventListener("pointercancel", stop);
+});
+document.addEventListener("click", e => {
+  const sg = e.target.closest("[data-time] .seg");
+  if (sg) $$(".seg", sg.parentElement).forEach(x => x.classList.toggle("selseg", x === sg));
+});
+
+/* ---------- scroll bars ---------- */
+function initScroll(sw) {
+  const inner = $(".inner", sw), view = $(".content", sw), tr = $(".tr", sw), th = $(".th", sw);
+  const total = inner.scrollHeight, vh = view.clientHeight, max = Math.max(0, total - vh);
+  let pos = 0;
+  const render = () => { inner.style.top = -pos + "px"; const H = tr.clientHeight, h = Math.max(16, H * vh / total); th.style.height = h + "px"; th.style.top = (max ? pos / max * (H - h) : 0) + "px"; };
+  const set = p => { pos = Math.max(0, Math.min(max, p)); render(); };
+  sw._set = set; sw._get = () => pos; render();
+  $$(".ar", sw).forEach(a => a.addEventListener("pointerdown", e => { e.preventDefault(); const d = +a.dataset.sa * 18; set(pos + d); let t = setTimeout(function r() { set(pos + d); t = setTimeout(r, 60); }, 350); const stop = () => { clearTimeout(t); a.removeEventListener("pointerup", stop); a.removeEventListener("pointerleave", stop); }; a.addEventListener("pointerup", stop); a.addEventListener("pointerleave", stop); }));
+  tr.addEventListener("pointerdown", e => {
+    e.preventDefault(); tr.setPointerCapture(e.pointerId);
+    const H = tr.clientHeight, h = th.offsetHeight, y0 = local(e, tr).y, ty = th.offsetTop;
+    if (e.target === th || th.contains(e.target)) {
+      const mv = ev => set((ty + local(ev, tr).y - y0) / (H - h) * max);
+      const up = () => { tr.removeEventListener("pointermove", mv); tr.removeEventListener("pointerup", up); };
+      tr.addEventListener("pointermove", mv); tr.addEventListener("pointerup", up);
+    } else set(pos + (y0 < ty ? -vh : vh));
+  });
+  let drag = null;
+  view.addEventListener("pointerdown", e => { drag = { y: e.clientY, p: pos, z: zoomOf(view) }; view.setPointerCapture(e.pointerId); });
+  view.addEventListener("pointermove", e => { if (drag) set(drag.p - (e.clientY - drag.y) / drag.z); });
+  view.addEventListener("pointerup", () => drag = null);
+  view.style.touchAction = "none";
+}
+
+/* ---------- progress demo ---------- */
+$$("[data-pb]").forEach(pb => { let v = 40; if (!reduced) setInterval(() => { v = v >= 100 ? 0 : v + 2; $(".f", pb).style.width = v + "%"; }, 120); });
+
+/* ---------- touch-area overlay ---------- */
+const MIN_HIT = 22;
+function drawHits(root, on) {
+  $$(".hitbox", root).forEach(h => h.remove());
+  if (!on) return;
+  $$("[data-hit]", root).forEach(el => {
+    const host = el.closest(".stage, .desk"); if (!host || el.closest(".menu")) return;
+    const r = rel(el, host);
+    let w = r.w, h = r.h, x = r.x, y = r.y;
+    if (el.dataset.hit === "thumb") { const t = $(".thumb", el); const tr = rel(t, host); x = tr.x + t.offsetWidth / 2 - 11; y = tr.y - 3; w = 22; h = 22; }
+    if (w < MIN_HIT) { x -= (MIN_HIT - w) / 2; w = MIN_HIT; }
+    if (h < MIN_HIT) { y -= (MIN_HIT - h) / 2; h = MIN_HIT; }
+    const d = document.createElement("div"); d.className = "hitbox";
+    Object.assign(d.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+    host.appendChild(d);
+  });
+}
+$("#showhits").addEventListener("change", e => drawHits($("#kit"), e.target.checked));
+$$("[data-showhits]").forEach(n => requestAnimationFrame(() => drawHits(n.closest(".stage"), true)));
+
+/* ---------- sound (tiny synth click, only after a tap) ---------- */
+let actx = null, soundsOn = true;
+function sound(kind) {
+  if (!soundsOn) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+    const f = { click: 1800, open: 660, close: 440, alert: 880, trash: 220 }[kind] || 1200;
+    o.type = kind === "click" ? "square" : "triangle"; o.frequency.setValueAtTime(f, t);
+    if (kind !== "click") o.frequency.exponentialRampToValueAtTime(f * (kind === "close" ? 0.6 : 1.5), t + 0.09);
+    g.gain.setValueAtTime(kind === "click" ? 0.03 : 0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "click" ? 0.02 : 0.12));
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.15);
+  } catch (_) {}
+}
+function onSetting(key, v) { if (key === "sounds") soundsOn = !!v; }
+
+/* ======================= the desk demo ======================= */
+const desk = $("#desk");
+let holdMode = "ctx", balloons = false, zTop = 10, appName = "Desktop";
+$$('input[name="holdmode"]').forEach(r => r.addEventListener("change", () => holdMode = r.value));
+const WALLPAT = [
+  ["#34428e", "radial-gradient(rgba(255,255,255,.06) 1px, transparent 1.5px)", "6px 6px"],
+  ["#6f73c4", "repeating-linear-gradient(45deg, rgba(255,255,255,.12) 0 2px, transparent 2px 6px), repeating-linear-gradient(-45deg, rgba(0,0,0,.08) 0 2px, transparent 2px 6px)", "auto"],
+  ["#55565c", "repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 1px, transparent 1px 3px)", "auto"],
+  ["#2f6b52", "radial-gradient(rgba(0,0,0,.12) 1px, transparent 1.5px)", "4px 4px"],
+];
+function setWall(i) { const [c, img, sz] = WALLPAT[i]; desk.style.backgroundColor = c; desk.style.backgroundImage = img; desk.style.backgroundSize = sz; }
+
+desk.innerHTML = `
+  <div class="mbar">
+    <span class="mt" data-m="sys" data-balloon="System menu|About Bench OS, the control panels and your apps.">${IC.dial}</span>
+    <span class="mt" data-m="file">File</span><span class="mt" data-m="edit">Edit</span><span class="mt" data-m="view">View</span>
+    <span class="mt" data-m="special">Special</span><span class="mt" data-m="help">Help</span>
+    <span class="spacer"></span><span class="clock" data-balloon="Clock|Set the time in Date &amp; Time.">9:54 PM</span>
+    <span class="mt appm" data-m="app" data-balloon="Application menu|Shows the app in front. Hide it or switch to another app."><span id="appicon">${IC.files}</span><span id="appname">Desktop</span></span>
+  </div>
+  <div class="dicon" style="left:562px;top:30px" data-dicon="internal" data-balloon="Internal|Bench OS's own storage: settings, apps and scripts. 7.6 MB free.">${IC.drive}<span class="lbl">Internal</span></div>
+  <div class="dicon" style="left:562px;top:84px" data-dicon="sd" data-balloon="microSD|A removable card, 31.9 GB. Double-tap to open; hold for Eject.">${IC.sd}<span class="lbl">microSD</span></div>
+  <div class="dicon" style="left:562px;top:296px" data-dicon="trash" data-balloon="Trash|3 items. Hold for Empty Trash.">${IC.trash}<span class="lbl">Trash</span></div>
+  <div class="strip" id="strip">
+    <span class="mod" data-mod="vol" data-balloon="Volume|Tap to choose a level.">${IC.vol}</span>
+    <span class="mod" data-mod="bright" data-balloon="Brightness|Tap to choose a level.">${IC.bright}</span>
+    <span class="mod" data-mod="lock" data-balloon="Touch lock|Ignore touches until you unlock with the keyboard.">${IC.lock}</span>
+    <span class="mod" data-mod="sd" data-balloon="microSD|Space left, and Eject.">${IC.sdsmall}</span>
+    <span class="mod" data-mod="batt" data-balloon="Battery|Charge and power source.">${IC.batt}</span>
+    <span class="end" data-strip-end="1"><svg width="4" height="10" shape-rendering="crispEdges"><path d="M0 0h1v10H0zM2 0h1v10H2z" fill="#555"/></svg></span>
+  </div>`;
+setWall(0);
+
+const settings = { vol: 4, bright: 5, lock: false, sounds: true, scale: 2, wall: 0, h24: false };
+const PANELS = {
+  appearance: { t: "Appearance", w: 340, h: 210, body: () => tabs(["Appearance", "Desktop", "Sound"], [
+      `<div class="field-row"><span class="lab">Appearance:</span>${pop(["Bench platinum", "Bench graphite"], 0, { w: 140 })}<span class="cap small">for menus, windows and controls</span><span class="lab">Highlight:</span>${pop(["Blue", "Lavender", "Graphite", "Green"], 0, { sw: ["#1f3fd6", "#9a9aff", "#55565c", "#2f6b52"], w: 140 })}<span class="cap small">for selected text and menus</span></div>${check("Collapse windows on title double-tap", "on")}`,
+      `<div class="field-row"><span class="lab">Wallpaper:</span>${pop(WALL, settings.wall, { sw: WALLSW, key: "wall", w: 140 })}<span class="cap small">fills the desktop behind every window</span></div>`,
+      `<div class="col">${check("Play interface sounds", settings.sounds ? "on" : "", { key: "sounds" })}<div class="field-row"><span class="lab">Sound set:</span>${pop(["Bench", "Quiet"], 0, { w: 100 })}</div></div>`]) },
+  display: { t: "Display", w: 300, h: 170, body: () => `${gbox("Brightness", `<div class="slrow"><span class="ic">${IC.sunLo}</span>${slider(75, { nd: true, w: 190 })}<span class="ic">${IC.sunHi}</span></div>`)}${gbox("Scale", `<div class="row" style="gap:12px;align-items:flex-start">${radios(["1×", "1.5×", "2×"], 2, { under: true })}<span class="small" style="max-width:120px">Windows reopen at the new size.</span></div>`)}` },
+  sound: { t: "Sound", w: 300, h: 190, body: () => `${gbox("Output volume", `<div class="slrow"><span class="ic">${IC.spkLo}</span>${slider(60, { ticks: 8, w: 180 })}<span class="ic">${IC.spkHi}</span></div>${check("Mute")}`)}${gbox("Alert sound", `<div class="field-row"><span class="lab">Sound:</span>${pop(["Chirp", "Knock", "Bell", "Drip"], 0, { w: 110 })}</div>`)}` },
+  datetime: { t: "Date & Time", w: 300, h: 170, body: () => `${gbox("Current time", `<div class="row" style="gap:10px">${timeField()}${check("24-hour clock")}</div>`)}${gbox("Time zone", `<div class="field-row"><span class="lab">Zone:</span>${pop(["Eastern (EST5EDT)", "Central", "Mountain", "Pacific", "UTC"], 0, { w: 150 })}</div>`)}` },
+  touch: { t: "Touch & Keyboard", w: 310, h: 200, body: () => `${gbox("Touch", `<div class="col">${check("Lock touch now")}<div class="slrow"><span class="small" style="width:60px">Double-tap</span>${slider(50, { ticks: 5, w: 150 })}</div><div class="small" style="margin-left:66px">slow · · · fast</div></div>`)}${gbox("Keyboard", `<div class="slrow"><span class="small" style="width:60px">Key repeat</span>${slider(40, { ticks: 5, w: 150 })}</div>`)}` },
+};
+
+function setActive(w) {
+  $$(".win", desk).forEach(x => x.classList.toggle("inactive", x !== w));
+  if (w) { w.style.zIndex = ++zTop; setApp(w.dataset.app || "Control Panels"); } else setApp("Desktop");
+}
+function setApp(n) { appName = n; $("#appname").textContent = n; $("#appicon").innerHTML = n === "Control Panels" ? IC.panel : n === "Dashboards" ? IC.dash : n === "Notes" ? IC.note : IC.files; }
+function openWin(t, w, h, html, o = {}) {
+  const existing = $$(".win", desk).find(x => x.dataset.title === t);
+  if (existing) { setActive(existing); return existing; }
+  const n = $$(".win", desk).length;
+  const win = document.createElement("div");
+  win.className = "win"; win.dataset.title = t; win.dataset.app = o.app || "Control Panels";
+  Object.assign(win.style, { left: (40 + n * 22) + "px", top: (34 + n * 18) + "px", width: w + "px", height: h + "px" });
+  win.innerHTML = titlebar(t, { noZoom: !o.zoom }) + `<div class="body">${html}</div>`;
+  desk.appendChild(win);
+  $$("[data-tabs]", win).forEach(drawTabs);
+  $$(".sl", win).forEach(s => setSlider(s, +s.dataset.v));
+  setActive(win); sound("open");
+  return win;
+}
+function openPanel(k) { const p = PANELS[k]; openWin(p.t, p.w, p.h, p.body()); }
+
+/* window dragging, closing, collapsing (live in the demo) */
+let lastTitleTap = 0;
+desk.addEventListener("pointerdown", e => {
+  const w = e.target.closest(".win");
+  if (w) setActive(w);
+  const tb = e.target.closest(".tb");
+  if (!tb || e.target.closest(".box")) return;
+  const now = performance.now();
+  if (now - lastTitleTap < 350) { w.classList.toggle("collapsed"); sound("close"); lastTitleTap = 0; return; }
+  lastTitleTap = now;
+  const p0 = local(e, desk), x0 = w.offsetLeft, y0 = w.offsetTop;
+  tb.setPointerCapture(e.pointerId);
+  const mv = ev => { const p = local(ev, desk); w.style.left = Math.max(-w.offsetWidth + 40, Math.min(600, x0 + p.x - p0.x)) + "px"; w.style.top = Math.max(20, Math.min(340, y0 + p.y - p0.y)) + "px"; };
+  const up = () => { tb.removeEventListener("pointermove", mv); tb.removeEventListener("pointerup", up); };
+  tb.addEventListener("pointermove", mv); tb.addEventListener("pointerup", up);
+});
+desk.addEventListener("click", e => {
+  const c = e.target.closest("[data-close]");
+  if (c) { const w = c.closest(".win"); w.remove(); sound("close"); const rest = $$(".win", desk).sort((a, b) => b.style.zIndex - a.style.zIndex); setActive(rest[0] || null); return; }
+  const k = e.target.closest("[data-coll]");
+  if (k) { k.closest(".win").classList.toggle("collapsed"); sound("close"); }
+  const ab = e.target.closest("[data-alertbtn]");
+  if (ab) { const sc = ab.closest(".scrim"); if (sc) { const cb = sc._cb; sc.remove(); cb && cb(+ab.dataset.alertbtn); } }
+});
+
+/* menubar */
+const MENUS = {
+  sys: () => [{ t: "About Bench OS", icon: IC.dial, fn: () => openWin("About Bench OS", 240, 120, `<div class="col" style="align-items:center;gap:6px;padding-top:6px">${IC.dial.replace('width="14" height="14"', 'width="42" height="42"')}<b style="font-size:16px">Bench OS</b><span class="small">Version 0.4 · M4½ workshop</span></div>`, { app: "Desktop" }) },
+    "-",
+    { t: "Control Panels", icon: IC.panel, sub: [{ t: "Appearance", fn: () => openPanel("appearance") }, { t: "Date & Time", fn: () => openPanel("datetime") }, { t: "Display", fn: () => openPanel("display") }, { t: "Sound", fn: () => openPanel("sound") }, { t: "Touch & Keyboard", fn: () => openPanel("touch") }] },
+    { t: "Recent Apps", icon: IC.app || IC.files, sub: [{ t: "Dashboards", icon: IC.dash }, { t: "Notes", icon: IC.note }] },
+    "-",
+    { t: "Dashboards", icon: IC.dash, fn: () => openWin("Bench dashboard", 300, 150, `<div class="hdr" style="width:auto;margin:-10px -10px 8px">2 panes · 10 minutes</div><div class="small">A stand-in for the Dashboards app.</div>`, { app: "Dashboards", zoom: true }) },
+    { t: "Files", icon: IC.files, fn: () => openWin("microSD", 320, 170, `<div class="hdr" style="width:auto;margin:-10px -10px 8px">6 items, 30.4 GB available</div>${listView()}`, { app: "Files", zoom: true }) },
+    { t: "Lua Console", icon: IC.lua, off: true },
+    { t: "Notes", icon: IC.note, fn: () => openWin("Notes", 240, 140, `<span class="et focus" style="width:100%;height:80px;align-items:flex-start;padding-top:3px">Bench log, 29 Nov<span class="caret"></span></span>`, { app: "Notes" }) }],
+  file: () => [{ t: "New Folder", kc: "Ctrl N" }, { t: "Open", kc: "Ctrl O" }, { t: "Close Window", kc: "Ctrl W", fn: () => { const w = $$(".win:not(.inactive)", desk)[0]; if (w) $("[data-close]", w).click(); } }, "-", { t: "Get Info…", kc: "Ctrl I" }, { t: "Duplicate", kc: "Ctrl D", off: true }, "-", { t: "Move to Trash", kc: "Ctrl ⌫", off: true }],
+  edit: () => [{ t: "Undo", kc: "Ctrl Z", off: true }, "-", { t: "Cut", kc: "Ctrl X", off: true }, { t: "Copy", kc: "Ctrl C", off: true }, { t: "Paste", kc: "Ctrl V", off: true }, { t: "Select All", kc: "Ctrl A" }],
+  view: () => [{ t: "as Icons" }, { t: "as List", checked: true }, "-", { t: "Sort by Name", checked: true }, { t: "Sort by Date" }, { t: "Sort by Size" }, "-", { t: "View Options…" }],
+  special: () => [{ t: "Empty Trash…", fn: emptyTrash }, "-", { t: "Eject “microSD”", kc: "Ctrl E" }, "-", { t: "Restart…" }],
+  help: () => [{ t: "About Help", off: true }, { t: balloons ? "Hide Balloons" : "Show Balloons", fn: () => { balloons = !balloons; toast(balloons ? "Balloon help is on: tap anything." : "Balloon help is off."); } }, "-", { t: "Bench OS Help", kc: "Ctrl ?" }, { t: "Shortcuts" }],
+  app: () => {
+    const apps = ["Desktop", ...new Set($$(".win", desk).map(w => w.dataset.app))].filter((v, i, a) => a.indexOf(v) === i);
+    return [{ t: `Hide ${appName}`, off: appName === "Desktop", fn: () => { $$(".win", desk).filter(w => w.dataset.app === appName).forEach(w => w.hidden = true); setActive(null); } },
+      { t: "Hide Others", fn: () => $$(".win", desk).filter(w => w.dataset.app !== appName).forEach(w => w.hidden = true) },
+      { t: "Show All", fn: () => $$(".win", desk).forEach(w => w.hidden = false) }, "-",
+      ...apps.map(a => ({ t: a, checked: a === appName, icon: a === "Control Panels" ? IC.panel : a === "Dashboards" ? IC.dash : a === "Notes" ? IC.note : IC.files,
+        fn: () => { const ws = $$(".win", desk).filter(w => w.dataset.app === a); ws.forEach(w => w.hidden = false); ws.length ? setActive(ws[ws.length - 1]) : setActive(null); } }))];
+  },
+};
+function openBarMenu(mt) {
+  closeMenus();
+  $$(".mt", desk).forEach(x => x.classList.toggle("hl", x === mt));
+  const r = rel(mt, desk);
+  const right = mt.dataset.m === "app";
+  buildMenu(desk, MENUS[mt.dataset.m](), right ? r.x + r.w : r.x, 20, { alignRight: right, onClose: () => mt.classList.remove("hl") });
+  sound("click");
+}
+desk.addEventListener("pointerdown", e => {
+  const mt = e.target.closest(".mbar .mt");
+  if (!mt) return;
+  if (balloons && showBalloonFor(mt)) return;
+  if (mt.classList.contains("hl")) { closeMenus(); return; }
+  e.preventDefault();
+  openBarMenu(mt);
+  menuDrag = { start: performance.now(), moved: false };
+});
+desk.addEventListener("pointerover", e => {
+  const mt = e.target.closest(".mbar .mt");
+  if (mt && openMenus.length && openMenus[0].host === desk && !mt.classList.contains("hl") && $(".mbar .mt.hl", desk)) openBarMenu(mt);
+});
+
+/* desktop icons: tap selects, double-tap opens, hold = contextual menu or balloon */
+let holdT = null, iconTap = { el: null, t: 0 };
+desk.addEventListener("pointerdown", e => {
+  const ic = e.target.closest(".dicon");
+  $$(".dicon", desk).forEach(x => x.classList.toggle("sel", x === ic));
+  if (!ic) { if (!e.target.closest(".win, .menu, .mbar, .strip, .balloon, .scrim")) setActive(null); return; }
+  if (balloons) { showBalloonFor(ic); return; }
+  const p = local(e, desk);
+  clearTimeout(holdT);
+  holdT = setTimeout(() => {
+    holdT = null; iconTap.el = null;
+    if (holdMode === "balloon") { showBalloonFor(ic); return; }
+    const k = ic.dataset.dicon;
+    const items = k === "trash" ? [{ t: "Open", fn: () => openTrash() }, "-", { t: "Empty Trash…", fn: emptyTrash }]
+      : [{ t: "Open", fn: () => openVol(k) }, { t: "Get Info…", fn: () => getInfo(k) }, ...(k === "sd" ? ["-", { t: "Eject “microSD”", fn: () => toast("microSD ejected. You can remove the card.") }] : [])];
+    buildMenu(desk, items, p.x + 1, p.y + 1, {});
+    sound("click");
+  }, 500);
+  const now = performance.now();
+  if (iconTap.el === ic && now - iconTap.t < 400) { clearTimeout(holdT); holdT = null; iconTap.el = null; ic.dataset.dicon === "trash" ? openTrash() : openVol(ic.dataset.dicon); return; }
+  iconTap = { el: ic, t: now };
+});
+["pointerup", "pointercancel", "pointerleave"].forEach(ev => desk.addEventListener(ev, () => { clearTimeout(holdT); holdT = null; }));
+function openVol(k) { const t = k === "sd" ? "microSD" : "Internal"; openWin(t, 320, 170, `<div class="hdr" style="width:auto;margin:-10px -10px 8px">${k === "sd" ? "6 items, 30.4 GB available" : "4 items, 7.6 MB available"}</div>${listView()}`, { app: "Files", zoom: true }); }
+function openTrash() { openWin("Trash", 300, 140, `<div class="hdr" style="width:auto;margin:-10px -10px 8px">3 items</div><div class="small">old-log.csv · scratch.lua · notes copy.txt</div>`, { app: "Files", zoom: true }); }
+function getInfo(k) { openWin((k === "sd" ? "microSD" : "Internal") + " Info", 250, 150, `<div class="row" style="gap:8px">${k === "sd" ? IC.sd : IC.drive}<span class="et" style="min-width:140px">${k === "sd" ? "microSD" : "Internal"}</span></div><div class="small" style="margin-top:8px;line-height:16px">Kind: ${k === "sd" ? "removable card, FAT32" : "internal flash, LittleFS"}<br>Capacity: ${k === "sd" ? "31.9 GB" : "8 MB"}<br>Available: ${k === "sd" ? "30.4 GB" : "7.6 MB"}</div>`, { app: "Files" }); }
+
+function alertIn(html, cb) { const s = document.createElement("div"); s.className = "scrim"; s.innerHTML = html; s._cb = cb; desk.appendChild(s); sound("alert"); }
+function emptyTrash() { alertIn(alertBox("caution", "Empty the Trash?", "This permanently removes 3 items (1.2 MB). You can't undo this.", ["Cancel", "Empty Trash"], 1), b => { if (b === 1) { sound("trash"); toast("The Trash is empty."); } }); }
+document.addEventListener("keydown", e => {
+  const sc = $(".scrim", desk); if (!sc) return;
+  if (e.key === "Escape") { $('[data-alertbtn="0"]', sc).click(); e.preventDefault(); }
+  if (e.key === "Enter") { $(".btn.def", sc).click(); e.preventDefault(); }
+});
+
+/* control strip */
+const STRIP = {
+  vol: () => [...[7, 6, 5, 4, 3, 2, 1].map(n => ({ t: `Volume ${n}`, checked: settings.vol === n, fn: () => { settings.vol = n; toast(`Volume ${n}`); } })), "-", { t: "Mute", checked: settings.vol === 0, fn: () => { settings.vol = 0; toast("Muted"); } }, "-", { t: "Sound…", fn: () => openPanel("sound") }],
+  bright: () => [...[5, 4, 3, 2, 1].map(n => ({ t: `Brightness ${n}`, checked: settings.bright === n, fn: () => settings.bright = n })), "-", { t: "Display…", fn: () => openPanel("display") }],
+  lock: () => [{ t: "Lock Touch", checked: settings.lock, fn: () => { settings.lock = true; toast("Touch is locked. Press Ctrl L on the keyboard to unlock."); setTimeout(() => settings.lock = false, 100); } }, { t: "Touch & Keyboard…", fn: () => openPanel("touch") }],
+  sd: () => [{ t: "microSD · 30.4 GB free", off: true }, "-", { t: "Open", fn: () => openVol("sd") }, { t: "Eject", fn: () => toast("microSD ejected.") }],
+  batt: () => [{ t: "Battery 82% · on USB power", off: true }, { t: "About 5 h left", off: true }],
+};
+$("#strip").addEventListener("pointerdown", e => {
+  const m = e.target.closest(".mod");
+  if (e.target.closest("[data-strip-end]")) { $("#strip").classList.toggle("collapsed"); sound("close"); return; }
+  if (!m) return;
+  if (balloons) { showBalloonFor(m); return; }
+  e.preventDefault();
+  closeMenus();
+  $$(".mod", desk).forEach(x => x.classList.toggle("hl", x === m));
+  const items = STRIP[m.dataset.mod]();
+  const r = rel(m, desk);
+  const menu = buildMenu(desk, items, r.x, 0, { onClose: () => m.classList.remove("hl") });
+  menu.el.style.top = (340 - menu.el.offsetHeight) + "px";
+  sound("click");
+});
+
+/* balloons */
+function showBalloonFor(el) {
+  const b = el.closest("[data-balloon]") || el;
+  const txt = b.dataset.balloon; if (!txt) return false;
+  $$(".balloon", desk).forEach(x => x.remove());
+  const [t, m] = txt.split("|");
+  const d = document.createElement("div"); d.className = "balloon";
+  const bt = document.createElement("b"); bt.textContent = t; d.appendChild(bt); d.appendChild(document.createTextNode(m));
+  desk.appendChild(d);
+  const r = rel(b, desk);
+  let x = r.x + r.w / 2 - 30, y = r.y - d.offsetHeight - 6;
+  if (y < 22) y = r.y + r.h + 6;
+  x = Math.max(4, Math.min(x, 640 - d.offsetWidth - 4));
+  d.style.left = x + "px"; d.style.top = y + "px";
+  setTimeout(() => d.remove(), 4000);
+  return true;
+}
+desk.addEventListener("click", e => {
+  if (!balloons) return;
+  const b = e.target.closest(".win [data-hit], .win .ck, .win .rd, .win .sl, .win .pop");
+  if (b) {
+    const label = (b.textContent || "").trim().slice(0, 40) || "Control";
+    if (!b.dataset.balloon) b.dataset.balloon = `${label}|${b.matches(".ck") ? "Turns this setting on or off." : b.matches(".rd") ? "Picks this one of the choices." : b.matches(".sl") ? "Drag, or tap the groove, to set the level." : b.matches(".pop") ? "Tap to choose from a list." : "Does what its label says."}`;
+    showBalloonFor(b);
+  }
+}, true);
+function toast(t) { $$(".toast", desk).forEach(x => x.remove()); const d = document.createElement("div"); d.className = "toast"; d.textContent = t; desk.appendChild(d); setTimeout(() => d.remove(), 2600); }
+
+/* fit the desk to its box */
+function fitDesk() { const wrap = desk.parentElement; const z = Math.min(2, Math.max(0.55, (wrap.clientWidth - 20) / 640)); desk.style.setProperty("--dz", z.toFixed(3)); }
+addEventListener("resize", () => { fitDesk(); });
+fitDesk();
+
+/* init sliders, tabs, scroll lists after layout */
+requestAnimationFrame(() => {
+  $$(".sl").forEach(s => setSlider(s, +s.dataset.v));
+  $$("[data-tabs]").forEach(drawTabs);
+  $$("[data-sw]").forEach(initScroll);
+});
+
+/* ======================= picks: shared store so Claude can read them ======================= */
+const statusEl = $("#dbstatus");
+const local_picks = {};
+function paint(id, opt, note) {
+  $$(`.opt[data-dec="${id}"]`).forEach(o => { const on = +o.dataset.opt === opt; o.classList.toggle("picked", on); $("button.choose", o).textContent = on ? "Chosen ✓" : "Choose this"; });
+  const ta = $(`[data-note="${id}"]`); if (ta && note != null && document.activeElement !== ta) ta.value = note;
+}
+function loadLocal() { try { const s = JSON.parse(localStorage.getItem("wk-picks") || "{}"); Object.entries(s).forEach(([k, v]) => { local_picks[k] = v; paint(k, v.option, v.note); }); } catch (_) {} }
+function saveLocal() { try { localStorage.setItem("wk-picks", JSON.stringify(local_picks)); } catch (_) {} }
+let db = null;
+const timer = setTimeout(() => { if (!db) { statusEl.textContent = "Picks are kept in this browser only. Tell me your choices in chat."; loadLocal(); } }, 10000);
+(async () => {
+  try { db = window.claude && window.claude.use ? await window.claude.use("db") : null; } catch (_) { db = null; }
+  if (!db) { clearTimeout(timer); statusEl.textContent = "Picks are kept in this browser only. Tell me your choices in chat."; loadLocal(); return; }
+  statusEl.textContent = "Loading picks…";
+  const snapT = setTimeout(() => { statusEl.textContent = "Couldn't load saved picks. New picks still save."; }, 10000);
+  db.collection("picks").onSnapshot(snap => {
+    clearTimeout(snapT); clearTimeout(timer);
+    snap.docs.forEach(d => { const v = d.data() || {}; local_picks[d.id] = v; paint(d.id, typeof v.option === "number" ? v.option : -1, typeof v.note === "string" ? v.note : ""); });
+    const n = snap.docs.filter(d => typeof (d.data() || {}).option === "number").length;
+    statusEl.textContent = `Picks save to this page for Claude to read · ${n} of ${DECISIONS.length} decided`;
+  }, () => { clearTimeout(snapT); statusEl.textContent = "Couldn't reach saved picks. Tell me your choices in chat."; });
+})();
+async function savePick(id, patch) {
+  local_picks[id] = Object.assign({}, local_picks[id], patch, { updated: new Date().toISOString() });
+  if (!db) { saveLocal(); return; }
+  try { await db.collection("picks").doc(id).set(local_picks[id]); }
+  catch (e) { statusEl.textContent = e && e.code === "not_granted" ? "You can view picks but not change them." : "That pick didn't save. Try again."; }
+}
+document.addEventListener("click", e => {
+  const c = e.target.closest("[data-choose]");
+  if (!c) return;
+  const [id, i] = c.dataset.choose.split(":");
+  const opt = +i;
+  paint(id, opt, null);
+  savePick(id, { option: opt, title: DECISIONS.find(d => d.id === id).opts[opt].t });
+});
+const noteTimers = {};
+$$("[data-note]").forEach(ta => ta.addEventListener("input", () => {
+  const id = ta.dataset.note; clearTimeout(noteTimers[id]);
+  noteTimers[id] = setTimeout(() => savePick(id, { note: ta.value.slice(0, 2000) }), 800);
+}));
+})();
+</script>

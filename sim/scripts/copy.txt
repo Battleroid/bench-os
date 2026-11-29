@@ -1,0 +1,27 @@
+# Folder copy and move between volumes, and the Recorder window
+wait 1800
+open files /sd
+wait 300
+# select "logs" (second row), copy it, paste into Internal
+tap 300 256
+key c ctrl
+open files /data
+wait 300
+key v ctrl
+wait 1500
+shot c01-pasted-folder
+# move notes.txt from microSD to Internal with Cut and Paste
+open files /sd
+wait 200
+tap 300 294
+key x ctrl
+open files /data
+wait 200
+key v ctrl
+wait 1500
+shot c02-moved-file
+open recorder
+wait 300
+shot c03-recorder
+tap 1150 600
+wait 100

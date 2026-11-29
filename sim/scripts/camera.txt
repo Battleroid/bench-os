@@ -1,0 +1,4 @@
+wait 1800
+open camera
+wait 300
+shot m01-camera

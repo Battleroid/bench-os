@@ -1,8 +1,13 @@
 // Desktop icons: original designs on a 32-unit grid (same shapes as the design spec),
 // rendered once per size into an ARGB8888 buffer with LVGL's draw API, then shown as images.
+#include <stdio.h>
 #include <string.h>
+#include "t5desk/plat.h"
 #include "t5desk/theme.h"
 #include "t5desk/wm.h"
+#if LV_USE_LODEPNG
+#include "src/libs/lodepng/lodepng.h"
+#endif
 
 typedef enum { OP_END, OP_RECT, OP_CIRCLE, OP_LINE, OP_POLY } op_kind_t;
 typedef struct {
@@ -64,6 +69,27 @@ static const op_t IC_LUA[] = { P(pg_doc, 0xffffff, 0), C(16, 18, 6, 0x1f3fd6, 0)
 static const op_t IC_CHART[] = { P(pg_doc, 0xffffff, 0), L(10, 24, 14, 18, 0x1f3fd6, 15), L(14, 18, 17, 21, 0x1f3fd6, 15),
     L(17, 21, 22, 13, 0x1f3fd6, 15), END };
 
+static const int8_t pg_cone[] = { 9, 12, 17, 5, 17, 27, 9, 20 };
+static const op_t IC_SPEAKER[] = { R(4, 12, 6, 8, 0xdedede, 0), P(pg_cone, 0xdedede, 0), L(21, 12, 23, 16, 0, 20), L(23, 16, 21, 20, 0, 20),
+    L(24, 8, 28, 16, 0, 20), L(28, 16, 24, 24, 0, 20), END };
+static const op_t IC_BRIGHT[] = { C(16, 16, 7, 0xffd23f, 0), L(16, 3, 16, 6, 0, 20), L(16, 26, 16, 29, 0, 20), L(3, 16, 6, 16, 0, 20),
+    L(26, 16, 29, 16, 0, 20), L(7, 7, 9, 9, 0, 20), L(23, 23, 25, 25, 0, 20), L(7, 25, 9, 23, 0, 20), L(23, 9, 25, 7, 0, 20), END };
+static const op_t IC_LOCK[] = { L(11, 15, 11, 10, 0, 30), L(11, 10, 14, 6, 0, 30), L(14, 6, 18, 6, 0, 30), L(18, 6, 21, 10, 0, 30),
+    L(21, 10, 21, 15, 0, 30), R(7, 14, 18, 14, 0xd6b04a, 0), R(15, 18, 2, 6, 0, NONE), END };
+
+/* chart types, for the Type pop-up */
+static const op_t IC_C_LINE[] = { R(3, 5, 26, 22, 0xffffff, 0), L(6, 22, 11, 15, 0x1f3fd6, 25), L(11, 15, 16, 19, 0x1f3fd6, 25),
+    L(16, 19, 21, 10, 0x1f3fd6, 25), L(21, 10, 26, 13, 0x1f3fd6, 25), END };
+static const op_t IC_C_BARS[] = { R(3, 5, 26, 22, 0xffffff, 0), R(7, 15, 4, 10, 0x1f3fd6, NONE), R(14, 9, 4, 16, 0x1f3fd6, NONE),
+    R(21, 18, 4, 7, 0x6e695f, NONE), END };
+static const op_t IC_C_HIST[] = { R(3, 5, 26, 22, 0xffffff, 0), R(6, 20, 3, 5, 0x7b3fa8, NONE), R(9, 15, 3, 10, 0x7b3fa8, NONE),
+    R(12, 10, 3, 15, 0x7b3fa8, NONE), R(15, 8, 3, 17, 0x7b3fa8, NONE), R(18, 12, 3, 13, 0x7b3fa8, NONE), R(21, 17, 3, 8, 0x7b3fa8, NONE),
+    R(24, 21, 2, 4, 0x7b3fa8, NONE), END };
+static const op_t IC_C_GAUGE[] = { R(3, 5, 26, 22, 0xffffff, 0), C(16, 22, 10, 0xd6e6e3, NONE), C(16, 22, 6, 0xffffff, NONE),
+    R(4, 22, 24, 4, 0xffffff, NONE), L(16, 22, 11, 13, 0, 20), C(16, 22, 2, 0, NONE), END };
+static const op_t IC_C_STAT[] = { R(3, 5, 26, 22, 0xffffff, 0), R(7, 9, 10, 8, 0, NONE), R(9, 11, 6, 4, 0xffffff, NONE),
+    L(7, 22, 12, 19, 0x1f3fd6, 15), L(12, 19, 17, 21, 0x1f3fd6, 15), L(17, 21, 25, 14, 0x1f3fd6, 15), END };
+
 /* Bench OS logo: an instrument dial (original design). */
 static const op_t IC_BENCH[] = { C(16, 16, 14, 0x1f3fd6, 0), C(16, 16, 11, 0xfaf8f3, 0), L(6, 19, 8, 18, 0, 15), L(8, 9, 10, 11, 0, 15),
     L(16, 5, 16, 8, 0, 15), L(24, 9, 22, 11, 0, 15), L(26, 19, 24, 18, 0xc42d16, 15), L(16, 17, 23, 10, 0xc42d16, 25),
@@ -74,11 +100,12 @@ static const struct { const char *name; const op_t *ops; } ICONS[] = {
     { "files", IC_FILES }, { "dashboards", IC_DASH }, { "recorder", IC_REC }, { "mesh", IC_MESH }, { "media", IC_MEDIA },
     { "sound", IC_SOUND }, { "camera", IC_CAMERA }, { "console", IC_CONSOLE }, { "editor", IC_EDITOR }, { "panels", IC_PANELS },
     { "internal", IC_INTERNAL }, { "sd", IC_SD }, { "usb", IC_USB }, { "trash", IC_TRASH }, { "folder", IC_FOLDER },
-    { "doc", IC_DOC }, { "app", IC_APP }, { "lua", IC_LUA }, { "chart", IC_CHART },
+    { "doc", IC_DOC }, { "app", IC_APP }, { "lua", IC_LUA }, { "chart", IC_CHART }, { "bright", IC_BRIGHT }, { "lock", IC_LOCK }, { "speaker", IC_SPEAKER },
+    { "c_line", IC_C_LINE }, { "c_bars", IC_C_BARS }, { "c_hist", IC_C_HIST }, { "c_gauge", IC_C_GAUGE }, { "c_stat", IC_C_STAT },
 };
 
-typedef struct { const char *name; int px; lv_draw_buf_t *buf; } cache_t;
-static cache_t s_cache[48];
+typedef struct { char *name; int px; lv_draw_buf_t *buf; } cache_t;
+static cache_t s_cache[128];   /* every name x size drawn; uncached renders would leak */
 static int s_ncache;
 
 static lv_color_t col(uint32_t c) { return lv_color_hex(c & 0xffffff); }
@@ -149,7 +176,10 @@ static lv_draw_buf_t *render(const op_t *ops, int px)
     lv_draw_buf_t *buf = lv_draw_buf_create(px, px, LV_COLOR_FORMAT_ARGB8888, LV_STRIDE_AUTO);
     if (!buf) return NULL;
     lv_draw_buf_clear(buf, NULL);
-    lv_obj_t *cv = lv_canvas_create(lv_layer_sys());
+    /* One canvas, kept on a screen that is never shown or cleaned: deleting a canvas trips
+     * LVGL 9.6's destructor, which drops the cache for &draw_buf instead of draw_buf. */
+    static lv_obj_t *cv;
+    if (!cv || !lv_obj_is_valid(cv)) cv = lv_canvas_create(lv_obj_create(NULL));
     lv_canvas_set_draw_buf(cv, buf);
     lv_layer_t layer;
     lv_canvas_init_layer(cv, &layer);
@@ -158,8 +188,58 @@ static lv_draw_buf_t *render(const op_t *ops, int px)
     draw_ops(&layer, ops, s, sh, sh, true);       /* 1-unit drop shadow */
     draw_ops(&layer, ops, s, 0, 0, false);
     lv_canvas_finish_layer(cv, &layer);
-    lv_obj_delete(cv);
     return buf;
+}
+
+/* A PNG file (a Lua app's icon.png) scaled to px x px with a box filter, into ARGB8888. */
+static lv_draw_buf_t *png_render(const char *dev_path, int px)
+{
+#if LV_USE_LODEPNG
+    char real[220];
+    plat_path(dev_path, real, sizeof real);
+    FILE *f = fopen(real, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n <= 0 || n > 256 * 1024) { fclose(f); return NULL; }
+    unsigned char *png = lv_malloc((size_t)n);
+    bool ok = png && fread(png, 1, (size_t)n, f) == (size_t)n;
+    fclose(f);
+    /* LVGL's copy of lodepng hands back an lv_draw_buf_t (RGBA bytes), not a plain pixel array */
+    unsigned char *out = NULL;
+    unsigned w = 0, h = 0;
+    unsigned err = ok ? lodepng_decode32(&out, &w, &h, png, (size_t)n) : 1;
+    lv_draw_buf_t *dec = (lv_draw_buf_t *)out;
+    ok = ok && err == 0 && dec && w && h && w <= 512 && h <= 512;
+    lv_free(png);
+    if (!ok) { LV_LOG_WARN("icon %s: PNG not decoded (%u)", dev_path, err); if (dec) lv_draw_buf_destroy(dec); return NULL; }
+    const uint8_t *rgba = dec->data;
+    uint32_t sstride = dec->header.stride ? dec->header.stride : 4 * w;
+    lv_draw_buf_t *buf = lv_draw_buf_create(px, px, LV_COLOR_FORMAT_ARGB8888, LV_STRIDE_AUTO);
+    if (buf) {
+        for (int y = 0; y < px; y++) {
+            uint8_t *row = buf->data + y * buf->header.stride;
+            unsigned y0 = y * h / px, y1 = LV_MAX(y0 + 1, (unsigned)(y + 1) * h / px);
+            for (int x = 0; x < px; x++) {
+                unsigned x0 = x * w / px, x1 = LV_MAX(x0 + 1, (unsigned)(x + 1) * w / px);
+                uint32_t r = 0, g = 0, b = 0, a = 0, cnt = 0;
+                for (unsigned yy = y0; yy < y1; yy++)
+                    for (unsigned xx = x0; xx < x1; xx++) {
+                        const unsigned char *p = rgba + yy * sstride + 4 * xx;
+                        r += p[0] * p[3]; g += p[1] * p[3]; b += p[2] * p[3]; a += p[3]; cnt++;
+                    }
+                uint8_t *o = row + 4 * x;                     /* LVGL ARGB8888 is B, G, R, A in memory */
+                o[0] = a ? b / a : 0; o[1] = a ? g / a : 0; o[2] = a ? r / a : 0; o[3] = cnt ? a / cnt : 0;
+            }
+        }
+    }
+    lv_draw_buf_destroy(dec);
+    return buf;
+#else
+    (void)dev_path; (void)px;
+    return NULL;
+#endif
 }
 
 lv_obj_t *wm_icon(lv_obj_t *parent, const char *name, int size_pt)
@@ -170,8 +250,9 @@ lv_obj_t *wm_icon(lv_obj_t *parent, const char *name, int size_pt)
     lv_draw_buf_t *buf = NULL;
     for (int i = 0; i < s_ncache; i++) if (s_cache[i].px == px && !strcmp(s_cache[i].name, name)) { buf = s_cache[i].buf; break; }
     if (!buf) {
-        buf = render(ops, px);
-        if (buf && s_ncache < (int)(sizeof s_cache / sizeof s_cache[0])) s_cache[s_ncache++] = (cache_t){ name, px, buf };
+        if (name[0] == '/') buf = png_render(name, px);          /* a file path: an app's PNG icon */
+        if (!buf) buf = render(ops, px);
+        if (buf && s_ncache < (int)(sizeof s_cache / sizeof s_cache[0])) s_cache[s_ncache++] = (cache_t){ lv_strdup(name), px, buf };
     }
     lv_obj_t *img = lv_image_create(parent);
     if (buf) lv_image_set_src(img, buf);

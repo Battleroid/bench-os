@@ -29,3 +29,12 @@ void app_about_register(void);
 void app_panels_register(void);
 void app_notes_register(void);
 void app_dashboards_register(void);
+void app_files_register(void);
+void app_recorder_register(void);
+void app_camera_register(void);
+void app_luatools_register(void);
+const struct wm_menu *lua_apps_menu(void);   /* the installed Lua apps, for the system menu */
+
+/* Control Panels submenu (apps/basic.c), shown under the system menu. */
+#include "t5desk/wm.h"
+extern const wm_menu_t PANELS_MENU;

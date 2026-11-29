@@ -1,0 +1,21 @@
+# M5: Lua console, editor and sample apps
+wait 1800
+open console
+wait 300
+type 1 + 2 * 3
+key enter
+wait 300
+type sensors.read("bmp390.temp")
+key enter
+wait 300
+type for i = 1, 3 do print("line", i) end
+key enter
+wait 300
+type while true do end
+key enter
+wait 4500
+shot l01-console
+launch /data/apps/hello
+wait 400
+tap 640 360
+shot l02-hello-before

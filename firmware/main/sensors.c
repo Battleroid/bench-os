@@ -160,3 +160,4 @@ void sensors_start(void)
 }
 
 void sensors_set_sea_level(float hpa) { if (hpa > 800 && hpa < 1200) s_sea_hpa = hpa; }
+i2c_master_bus_handle_t sensors_i2c_bus(void) { return s_bus; }

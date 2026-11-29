@@ -1,0 +1,16 @@
+# Scale switch: 2x -> 1x -> 1.5x through the Display panel pop-up, with the kit on screen
+wait 1800
+open panels display
+wait 300
+shot s01-display-2x
+scale 0
+wait 600
+shot s02-1x
+open files
+wait 300
+shot s03-1x-files
+scale 1
+wait 600
+open panels sound
+wait 300
+shot s04-15x-sound

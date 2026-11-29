@@ -1,0 +1,8 @@
+# Script Editor: open the Hello sample, check it, run it, stop it; then a broken script
+wait 1800
+open editor /data/apps/blinker/main.lua
+wait 400
+shot e01-editor
+key r ctrl
+wait 1500
+shot e02-running

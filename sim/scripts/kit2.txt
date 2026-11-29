@@ -1,0 +1,22 @@
+wait 300
+tap 30 20
+tap 120 121
+shot k10-control-panels-submenu
+tap 400 121
+wait 200
+shot k11-appearance
+tap 30 20
+tap 120 121
+tap 400 205
+wait 200
+shot k12-display
+tap 30 20
+tap 120 121
+tap 400 247
+wait 200
+shot k13-sound
+tap 30 20
+tap 120 121
+tap 400 163
+wait 200
+shot k14-datetime

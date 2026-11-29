@@ -18,7 +18,8 @@ typedef struct {
 #define T5KBD_MOD_CTRL  0x04
 #define T5KBD_MOD_ALT   0x08
 
-typedef void (*t5kbd_hook_t)(const t5kbd_event_t *ev, void *arg);
+/* Returns true to claim the key (it then doesn't reach LVGL's keypad). */
+typedef bool (*t5kbd_hook_t)(const t5kbd_event_t *ev, void *arg);
 
 /* Powers the Ext.Port (EXT5V_EN), starts polling, and creates the LVGL keypad.
  * Call after t5_bsp_bringup() and t5_ui_init(). */

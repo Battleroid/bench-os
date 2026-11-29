@@ -9,6 +9,8 @@
 #include "nvs_flash.h"
 #include "t5_display/t5_display.h"
 #include "t5_storage/t5_storage.h"
+#include "t5_usb/usb.h"
+#include "esp_vfs_fat.h"
 #include "t5_time/t5_time.h"
 #include "esp_system.h"
 #include "t5_ui/t5_ui.h"
@@ -47,9 +49,32 @@ void plat_time_text(char *buf, size_t n)
 {
     struct tm tm;
     if (!t5_time_valid() || !t5_time_local(&tm)) { snprintf(buf, n, "--:--"); return; }   /* clock not set yet */
+    if (plat_setting_get("h24", 0)) { snprintf(buf, n, "%02d:%02d", tm.tm_hour, tm.tm_min); return; }
     int h = tm.tm_hour % 12;
     snprintf(buf, n, "%d:%02d %s", h ? h : 12, tm.tm_min, tm.tm_hour < 12 ? "AM" : "PM");
 }
+
+bool plat_time_local(int *y, int *mo, int *d, int *h, int *mi)
+{
+    struct tm tm;
+    if (!t5_time_valid() || !t5_time_local(&tm)) return false;
+    *y = tm.tm_year + 1900; *mo = tm.tm_mon + 1; *d = tm.tm_mday; *h = tm.tm_hour; *mi = tm.tm_min;
+    return true;
+}
+void plat_time_set_local(int y, int mo, int d, int h, int mi)
+{
+    struct tm tm = { .tm_year = y - 1900, .tm_mon = mo - 1, .tm_mday = d, .tm_hour = h, .tm_min = mi, .tm_isdst = -1 };
+    t5_time_set(mktime(&tm), T5_TIME_SRC_USER);
+}
+int plat_tz_count(void) { return t5_time_zone_count(); }
+const char *plat_tz_name(int i) { const char *n, *p; return t5_time_zone(i, &n, &p) ? n : ""; }
+int plat_tz_current(void)
+{
+    const char *cur = t5_time_tz();
+    for (int i = 0; i < t5_time_zone_count(); i++) { const char *n, *p; if (t5_time_zone(i, &n, &p) && cur && !strcmp(p, cur)) return i; }
+    return -1;
+}
+void plat_tz_set(int i) { const char *n, *p; if (t5_time_zone(i, &n, &p)) t5_time_set_tz(p); }
 
 uint32_t plat_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 void plat_set_brightness(int percent) { t5_display_set_brightness(percent); }
@@ -63,11 +88,33 @@ void plat_sound(const char *event)
 static const plat_volume_t VOLS[] = {
     { "/data", "Internal", "internal", false },
     { "/sd", "microSD", "sd", true },
+    { "/usb", "USB drive", "usb", true },        /* listed only while a drive is mounted */
 };
-int plat_volumes(const plat_volume_t **out) { *out = VOLS; return 2; }
+int plat_volumes(const plat_volume_t **out) { *out = VOLS; return t5_usb_storage_mounted() ? 3 : 2; }
+int plat_volumes_all(const plat_volume_t **out) { *out = VOLS; return 3; }
+bool plat_volume_present(const char *path)
+{
+    if (!strcmp(path, "/usb")) return t5_usb_storage_mounted();
+    if (!strcmp(path, "/sd")) return t5_storage_sd_state() == T5_SD_MOUNTED;
+    return true;
+}
+bool plat_volume_eject(const char *path)
+{
+    if (!strcmp(path, "/usb")) return t5_usb_storage_eject() == T5_OK;
+    if (!strcmp(path, "/sd")) return t5_storage_sd_eject() == T5_OK;
+    return false;
+}
 
 bool plat_volume_space(const char *path, uint64_t *total, uint64_t *free_bytes)
 {
+    if (!strcmp(path, "/usb")) {
+        if (!t5_usb_storage_mounted()) return false;
+        uint64_t t = 0, f = 0;
+        if (esp_vfs_fat_info("/usb", &t, &f) != ESP_OK) return false;
+        *total = t;
+        *free_bytes = f;
+        return true;
+    }
     if (!strcmp(path, "/sd")) {
         t5_sd_info_t i;
         if (t5_storage_sd_info(&i) != T5_OK) return false;

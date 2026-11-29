@@ -156,10 +156,10 @@ static void poll_task(void *arg)
         ev.key = translate(ev.code, &mod);
         if (mod) { if (ev.down) s_mods |= mod; else s_mods &= ~mod; }
         ev.mods = s_mods;
-        /* Plain keys go to LVGL's keypad (its indev timer reads the queue); Ctrl/Alt chords
-         * only to the hook, which hands them to the window manager. */
-        if (ev.down && ev.key && !(s_mods & (T5KBD_MOD_CTRL | T5KBD_MOD_ALT))) xQueueSend(s_keys, &ev.key, 0);
-        if (s_hook) s_hook(&ev, s_hook_arg);
+        /* The hook sees every event first and may claim it (Ctrl/Alt chords, and the keys that
+         * drive an open menu or alert); the rest go to LVGL's keypad queue. */
+        bool claimed = s_hook && s_hook(&ev, s_hook_arg);
+        if (!claimed && ev.down && ev.key && !(s_mods & (T5KBD_MOD_CTRL | T5KBD_MOD_ALT))) xQueueSend(s_keys, &ev.key, 0);
     }
 }
 

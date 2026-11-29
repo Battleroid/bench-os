@@ -1,0 +1,4 @@
+# recorder: 5 s at 250 ms into sim/root/sd/logs
+rec start 250
+wait 5000
+rec stop

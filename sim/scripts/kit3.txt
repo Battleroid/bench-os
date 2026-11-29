@@ -1,0 +1,18 @@
+wait 300
+tap 30 20
+tap 120 121
+tap 400 205
+wait 200
+shot k12-display
+tap 30 20
+tap 120 121
+tap 400 163
+wait 200
+shot k14-datetime
+tap 30 20
+tap 120 250
+wait 400
+shot k20-files
+dtap 260 230
+wait 300
+shot k21-files-sub

@@ -57,7 +57,12 @@ static int render(const char *ev, float *acc, int n)
         for (int i = 0; i < 4; i++) tone(acc, n, f[i], f[i], 1.6f, W_SINE, 0.16f, i * 0.03f);
         tone(acc, n, 174.6f, 174.6f, 1.7f, W_TRI, 0.12f, 0);
         len = 1.75f;
-    } else if (!strcmp(ev, "click")) { noise(acc, n, 0.012f, 4000, 0.7f, 0); len = 0.02f; }
+    } else if (!strcmp(ev, "click")) { noise(acc, n, 0.012f, 4000, 0.7f, 0); len = 0.02f; }      /* release */
+    else if (!strcmp(ev, "press")) { noise(acc, n, 0.010f, 1800, 0.55f, 0); tone(acc, n, 1200, 900, 0.012f, W_SQUARE, 0.05f, 0); len = 0.02f; }
+    else if (!strcmp(ev, "menu")) { noise(acc, n, 0.006f, 6000, 0.30f, 0); len = 0.01f; }        /* item highlight */
+    else if (!strcmp(ev, "menu_open")) { noise(acc, n, 0.045f, 3500, 0.22f, 0); len = 0.05f; }
+    else if (!strcmp(ev, "drag")) { noise(acc, n, 0.09f, 1200, 0.30f, 0); tone(acc, n, 300, 420, 0.06f, W_TRI, 0.08f, 0); len = 0.1f; }
+    else if (!strcmp(ev, "drop")) { tone(acc, n, 260, 150, 0.06f, W_TRI, 0.22f, 0); noise(acc, n, 0.03f, 900, 0.35f, 0); len = 0.07f; }
     else if (!strcmp(ev, "open")) { tone(acc, n, 420, 900, 0.09f, W_TRI, 0.25f, 0); len = 0.1f; }
     else if (!strcmp(ev, "close")) { tone(acc, n, 900, 380, 0.09f, W_TRI, 0.25f, 0); len = 0.1f; }
     else if (!strcmp(ev, "collapse")) { noise(acc, n, 0.06f, 2500, 0.3f, 0); tone(acc, n, 700, 1400, 0.05f, W_SQUARE, 0.08f, 0); len = 0.07f; }
