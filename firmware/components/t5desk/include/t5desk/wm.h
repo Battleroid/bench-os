@@ -61,6 +61,11 @@ void wm_fit_height(wm_win_t *w);            /* shrink or grow to fit the content
 void wm_toggle_collapse(wm_win_t *w);
 void wm_toggle_zoom(wm_win_t *w);
 int wm_count(void);
+/* A picture on the desktop instead of the pattern: mode 0 tile, 1 fill (cover, cropped), 2 stretch.
+ * NULL or "" takes it away. False, with a sentence in err, if the picture can't be used. */
+bool wm_set_desktop_picture(const char *path, int mode, char *err, size_t n);
+bool wm_desktop_picture(char *path, size_t n, int *mode);     /* the current one; false: none */
+bool wm_showing(wm_win_t *w);               /* its contents are on screen: not collapsed, hidden or a closed pop-up */
 void wm_list(void (*each)(const char *app, const char *title, bool active, void *arg), void *arg);   /* open windows, back to front */
 
 /* System menu (the logo): wm_set_system_menu replaces it (items copied; icons and submenus

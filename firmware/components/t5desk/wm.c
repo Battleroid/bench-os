@@ -2,6 +2,7 @@
 // control strip, desktop icons, wallpaper, touch lock and shortcuts. Menus live in menu.c.
 // Portable (LVGL + plat.h).
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "t5desk/app.h"
 #include "t5desk/plat.h"
@@ -9,6 +10,7 @@
 #include "t5desk/theme.h"
 #include "t5desk/widgets.h"
 #include "t5desk/wm.h"
+#include "t5desk/picio.h"
 #include "wm_priv.h"
 
 #define MAX_ICONS 12
@@ -68,6 +70,7 @@ wm_win_t *wm__win_of(lv_obj_t *o)
 #define win_of wm__win_of
 
 bool wm__visible(wm_win_t *w) { return w && !w->closing && !w->hidden && !(w->popup && !w->popped); }
+bool wm_showing(wm_win_t *w) { return wm__visible(w) && !w->collapsed; }
 
 static void win_apply_visibility(wm_win_t *w)
 {
@@ -963,6 +966,30 @@ static void handle_draw(lv_event_t *e)
     lv_draw_rect_dsc_t d;
     lv_draw_rect_dsc_init(&d);
     d.bg_opa = LV_OPA_COVER;
+    /* the tab: square, with the corner that faces the desktop cut at 45 degrees */
+    int c = PT(6), lw = ui_line();
+    d.bg_color = lv_color_hex(lv_obj_has_state(o, LV_STATE_PRESSED) ? C_PRESS_BG : 0xd6d6d6);
+    lv_area_t body = { a.x1, a.y1, a.x2 - c, a.y2 }, side = { a.x2 - c + 1, a.y1 + c, a.x2, a.y2 };
+    lv_draw_rect(l, &d, &body);
+    lv_draw_rect(l, &d, &side);
+    lv_draw_triangle_dsc_t tr;
+    lv_draw_triangle_dsc_init(&tr);
+    tr.color = d.bg_color;
+    tr.opa = LV_OPA_COVER;
+    tr.p[0].x = a.x2 - c; tr.p[0].y = a.y1;
+    tr.p[1].x = a.x2 + 1; tr.p[1].y = a.y1 + c + 1;
+    tr.p[2].x = a.x2 - c; tr.p[2].y = a.y1 + c + 1;
+    lv_draw_triangle(l, &tr);
+    lv_draw_line_dsc_t ln;
+    lv_draw_line_dsc_init(&ln);
+    ln.color = lv_color_hex(C_INK);
+    ln.width = lw;
+    ln.p1.x = a.x1; ln.p1.y = a.y1 + lw / 2; ln.p2.x = a.x2 - c; ln.p2.y = a.y1 + lw / 2;               /* top */
+    lv_draw_line(l, &ln);
+    ln.p1.x = a.x2 - c; ln.p1.y = a.y1 + lw / 2; ln.p2.x = a.x2 - lw / 2; ln.p2.y = a.y1 + c;           /* the chamfer */
+    lv_draw_line(l, &ln);
+    ln.p1.x = a.x2 - lw / 2; ln.p1.y = a.y1 + c; ln.p2.x = a.x2 - lw / 2; ln.p2.y = a.y2;               /* right */
+    lv_draw_line(l, &ln);
     for (int k = -1; k <= 1; k++) {       /* three ridges */
         int x = cx + k * 3 * t;
         d.bg_color = lv_color_hex(C_SH);
@@ -1026,13 +1053,10 @@ static void strip_build(void)
             lv_obj_align(s_strip_rec_dot, LV_ALIGN_TOP_RIGHT, -PT(2), PT(2));
         }
     }
-    /* the handle: a D-shaped tab with ridges; it stays at the left edge when the strip folds */
+    /* the handle: a square tab with ridges and a chamfered outer corner (drawn in handle_draw);
+     * it stays at the left edge when the strip folds */
     s_strip_handle = plain_px(s_strip, 0, 0, PT(16), PT(STRIP_PT), 0xd6d6d6);
-    lv_obj_set_style_border_color(s_strip_handle, lv_color_hex(C_INK), 0);
-    lv_obj_set_style_border_width(s_strip_handle, ui_line(), 0);
-    lv_obj_set_style_border_side(s_strip_handle, LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_RIGHT, 0);
-    lv_obj_set_style_radius(s_strip_handle, PT(7), 0);
-    lv_obj_set_style_bg_color(s_strip_handle, lv_color_hex(C_PRESS_BG), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(s_strip_handle, LV_OPA_TRANSP, 0);
     lv_obj_add_flag(s_strip_handle, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(s_strip_handle, PT(8));
     lv_obj_add_event_cb(s_strip_handle, handle_draw, LV_EVENT_DRAW_MAIN_END, NULL);
@@ -1188,6 +1212,7 @@ static lv_image_dsc_t s_tile = {
     .data = (const uint8_t *)s_tile_px,
 };
 static int s_wall;
+static void pic_apply(void);
 int wm_wallpaper(void) { return s_wall; }
 void wm_set_wallpaper(int idx)
 {
@@ -1211,6 +1236,98 @@ void wm_set_wallpaper(int idx)
         lv_obj_set_style_bg_image_tiled(s_desk, true, 0);
     }
     lv_obj_invalidate(s_desk);
+    pic_apply();                                              /* a desktop picture covers the pattern */
+}
+
+/* ---- desktop picture: a picture file tiled, filling (cropped to cover) or stretched ------------ */
+#define DESK_PIC_FILE "/data/desktop-picture.txt"    /* line 1: the mode (0 tile, 1 fill, 2 stretch); line 2: the path */
+static lv_draw_buf_t *s_pic;                          /* composed at the screen's size */
+static bool s_pic_tried;
+
+bool wm_desktop_picture(char *path, size_t n, int *mode)
+{
+    char real[200], line[200];
+    plat_path(DESK_PIC_FILE, real, sizeof real);
+    FILE *f = fopen(real, "r");
+    if (!f) return false;
+    int m = 1;
+    bool ok = fgets(line, sizeof line, f) && sscanf(line, "%d", &m) == 1 && fgets(line, sizeof line, f);
+    fclose(f);
+    if (!ok) return false;
+    line[strcspn(line, "\r\n")] = 0;
+    if (path) snprintf(path, n, "%s", line);
+    if (mode) *mode = LV_CLAMP(0, m, 2);
+    return line[0] != 0;
+}
+/* the average of a few samples across the source rectangle each screen pixel covers */
+static void pic_compose(lv_draw_buf_t *dst, const uint16_t *src, int sw, int sh, int mode)
+{
+    int W = dst->header.w, H = dst->header.h;
+    double fx0 = 0, fy0 = 0, fw = sw, fh = sh;               /* the part of the picture that's shown */
+    if (mode == 1) {                                          /* fill: cover the screen, centred, cropping the rest */
+        double k = LV_MAX((double)W / sw, (double)H / sh);
+        fw = W / k; fh = H / k; fx0 = (sw - fw) / 2; fy0 = (sh - fh) / 2;
+    }
+    for (int y = 0; y < H; y++) {
+        uint16_t *d = (uint16_t *)(dst->data + y * dst->header.stride);
+        if (mode == 0) { const uint16_t *s = src + (size_t)(y % sh) * sw; for (int x = 0; x < W; x++) d[x] = s[x % sw]; continue; }
+        double y0 = fy0 + fh * y / H, y1 = fy0 + fh * (y + 1) / H;
+        for (int x = 0; x < W; x++) {
+            double x0 = fx0 + fw * x / W, x1 = fx0 + fw * (x + 1) / W;
+            uint32_t r = 0, g = 0, b = 0, c = 0;
+            for (int sy = 0; sy < 3; sy++) for (int sx = 0; sx < 3; sx++) {    /* 3 x 3 samples: smooth enough when shrinking */
+                int px = LV_CLAMP(0, (int)(x0 + (x1 - x0) * (sx + 0.5) / 3), sw - 1), py = LV_CLAMP(0, (int)(y0 + (y1 - y0) * (sy + 0.5) / 3), sh - 1);
+                uint16_t p = src[(size_t)py * sw + px];
+                r += p >> 11; g += (p >> 5) & 63; b += p & 31; c++;
+            }
+            d[x] = (uint16_t)((r / c) << 11 | (g / c) << 5 | (b / c));
+        }
+    }
+}
+static bool pic_load(const char *path, int mode, char *err, size_t n)
+{
+    uint16_t *rgb = NULL;
+    int w = 0, h = 0;
+    if (!picio_decode(path, &rgb, &w, &h, err, n)) return false;
+    lv_draw_buf_t *b = lv_draw_buf_create(PT(ui_screen_w()), PT(ui_screen_h()), LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
+    if (!b) { free(rgb); snprintf(err, n, "There isn't enough memory for a desktop picture."); return false; }
+    pic_compose(b, rgb, w, h, mode);
+    free(rgb);
+    if (s_desk) lv_obj_set_style_bg_image_src(s_desk, NULL, 0);
+    if (s_pic) lv_draw_buf_destroy(s_pic);
+    s_pic = b;
+    return true;
+}
+static void pic_apply(void)
+{
+    if (!s_desk) return;
+    if (!s_pic && !s_pic_tried) {                             /* the first time (or after a scale change): load it */
+        s_pic_tried = true;
+        char path[200], err[96];
+        int mode;
+        if (wm_desktop_picture(path, sizeof path, &mode) && !pic_load(path, mode, err, sizeof err)) s_pic = NULL;
+    }
+    if (!s_pic) return;
+    lv_obj_set_style_bg_image_src(s_desk, s_pic, 0);
+    lv_obj_set_style_bg_image_tiled(s_desk, false, 0);
+    lv_obj_invalidate(s_desk);
+}
+bool wm_set_desktop_picture(const char *path, int mode, char *err, size_t n)
+{
+    char real[200];
+    plat_path(DESK_PIC_FILE, real, sizeof real);
+    if (!path || !path[0]) {                                  /* no picture: back to the pattern */
+        remove(real);
+        if (s_desk) lv_obj_set_style_bg_image_src(s_desk, NULL, 0);
+        if (s_pic) { lv_draw_buf_destroy(s_pic); s_pic = NULL; }
+        wm_set_wallpaper(s_wall);
+        return true;
+    }
+    if (!pic_load(path, LV_CLAMP(0, mode, 2), err, n)) return false;
+    FILE *f = fopen(real, "w");
+    if (f) { fprintf(f, "%d\n%s\n", LV_CLAMP(0, mode, 2), path); fclose(f); }
+    pic_apply();
+    return true;
 }
 
 /* ---- init ----------------------------------------------------------------------------------- */

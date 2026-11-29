@@ -24,7 +24,9 @@ lines = [l.strip() for l in body.splitlines() if re.fullmatch(r"[A-Za-z0-9+/]+={
 per_row = -(-w * 2 // 72)
 if len(lines) != h * per_row: print(f"warning: {len(lines)} data lines, expected {h * per_row} (log output interleaved?)")
 raw = b"".join(base64.b64decode(l) for l in lines)
-if len(raw) < w * h * 2: sys.exit(f"short: {len(raw)} of {w*h*2} bytes")
+if len(raw) < w * h * 2:
+    print(f"short: {len(raw)} of {w*h*2} bytes, padded (a few rows will be shifted)")
+    raw += bytes(w * h * 2 - len(raw))
 rgb = bytearray(w * h * 3)
 for i in range(w * h):
     v = raw[2 * i] | raw[2 * i + 1] << 8          # LVGL RGB565, little-endian

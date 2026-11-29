@@ -42,6 +42,14 @@ static int cmd_backpack(int argc, char **argv)
     printf("BACKPACK %s\n", argv[1]);
     return 0;
 }
+/* thermal [HZ]: the thermal camera's updates a second (1 .. 32) */
+static int cmd_thermal(int argc, char **argv)
+{
+    bool limited;
+    int hz = plat_thermal_rate(argc > 1 ? atoi(argv[1]) : 0, &limited);
+    printf("THERMAL rate=%d%s\n", hz, limited ? " (limited by the bus)" : "");
+    return 0;
+}
 /* windows: what's open (on the UI task), for checking that closing really closes */
 static void win_line(const char *app, const char *title, bool active, void *arg)
 {
@@ -357,8 +365,9 @@ static int cmd_tasks(int argc, char **argv)
     n = uxTaskGetSystemState(ts, n, NULL);
     for (UBaseType_t i = 0; i < n; i++) {
         uint8_t *base = pxTaskGetStackStart(ts[i].xHandle);
-        printf("TASK %-16s prio %2u stack %s free %5u\n", ts[i].pcTaskName, (unsigned)ts[i].uxCurrentPriority,
-               base && esp_ptr_internal(base) ? "INT " : "PSRAM", (unsigned)ts[i].usStackHighWaterMark);
+        printf("TASK %-16s prio %2u stack %s free %5u run_us %lu\n", ts[i].pcTaskName, (unsigned)ts[i].uxCurrentPriority,
+               base && esp_ptr_internal(base) ? "INT " : "PSRAM", (unsigned)ts[i].usStackHighWaterMark,
+               (unsigned long)ts[i].ulRunTimeCounter);
         fflush(stdout);
         vTaskDelay(pdMS_TO_TICKS(5));                  /* a burst overruns the USB console and lines get lost */
     }
@@ -528,6 +537,7 @@ void console_start(void)
     const esp_console_cmd_t cmds[] = {
         { .command = "stats", .help = "frame rate and memory", .func = cmd_stats },
         { .command = "windows", .help = "list the open windows", .func = cmd_windows },
+        { .command = "thermal", .help = "thermal camera speed: thermal [1|2|4|8|16|32]", .func = cmd_thermal },
         { .command = "meshsend", .help = "broadcast a text on the mesh: meshsend TEXT", .func = cmd_meshsend },
         { .command = "backpack", .help = "backpack power: backpack on|off (a hot-plug test)", .func = cmd_backpack },
         { .command = "sensors", .help = "sensor health and latest readings", .func = cmd_sensors },

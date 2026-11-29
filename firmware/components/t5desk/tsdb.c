@@ -19,6 +19,7 @@ typedef struct {
     raw_t *raw;
     int raw_head, raw_count;
     ring_t r10, r60;
+    volatile uint32_t seen_ms;   /* last time a chart on screen or the recorder used it */
 } chan_t;
 
 static PSRAM_BSS chan_t s_ch[TSDB_MAX_CH];
@@ -77,6 +78,8 @@ int tsdb_channel(const char *id, const char *name, const char *unit, const char 
 }
 
 void tsdb_set_live(int ch, bool live) { if (ch >= 0 && ch < s_n) s_ch[ch].info.live = live; }
+void tsdb_touch(int ch) { if (ch >= 0 && ch < s_n) s_ch[ch].seen_ms = plat_ms() | 1; }
+uint32_t tsdb_seen(int ch) { return ch >= 0 && ch < s_n ? s_ch[ch].seen_ms : 0; }
 int tsdb_count(void) { return s_n; }
 
 bool tsdb_info(int ch, tsdb_info_t *out)

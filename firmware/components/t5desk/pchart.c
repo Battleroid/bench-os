@@ -19,6 +19,7 @@ typedef struct {
     int link;
     bool cross;
     int cross_x;          /* px within the plot */
+    uint32_t drawn_ms;    /* last timed repaint */
 } pc_t;
 
 static PSRAM_BSS tsdb_pt_t s_pts[MAXPTS];
@@ -430,6 +431,14 @@ static void tick(lv_timer_t *t)
 {
     pc_t *p = lv_timer_get_user_data(t);
     if (!lv_obj_is_visible(p->plot)) return;
+    for (int s = 0; s < p->cfg.ns; s++) tsdb_touch(tsdb_find(p->cfg.ch[s]));   /* on screen: keep its sensors running */
+    /* Repaint about as often as a pixel's worth of time passes: twice a second for the last
+     * minute, every second or two for ten minutes, every few seconds for an hour or a day. */
+    int px = LV_MAX(50, lv_obj_get_content_width(p->plot));
+    uint32_t every = LV_CLAMP(450, p->cfg.window_s * 1000 / (uint32_t)px, 5000), now = plat_ms();
+    if (p->cfg.type == PC_STAT || p->cfg.type == PC_GAUGE) every = 450;           /* a live number: keep it current */
+    if (!p->cross && (uint32_t)(now - p->drawn_ms) < every) return;
+    p->drawn_ms = now;
     lv_obj_invalidate(p->plot);
     static uint32_t n;
     if (++n % 8 == 0) eyebrow_update(p);

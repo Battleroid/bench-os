@@ -50,6 +50,11 @@ static void chord_on_ui(void *p)
 /* Chords always go to the window manager; while a menu or alert is open, so do the keys that
  * drive it (Esc, Enter, arrows). Everything else types into the focused field. */
 static void wake_ui(void *arg) { (void)arg; desk_wake(); }
+/* raw keys for a game (plat_raw_keys): every press and release, modifiers included */
+static volatile plat_key_fn s_raw_fn;
+static void *volatile s_raw_arg;
+void plat_raw_keys(plat_key_fn fn, void *arg) { s_raw_arg = arg; s_raw_fn = fn; }
+
 static bool key_event(const t5kbd_event_t *ev, void *arg)
 {
     (void)arg;
@@ -58,6 +63,11 @@ static bool key_event(const t5kbd_event_t *ev, void *arg)
         if (ev->down) t5_ui_async(wake_ui, NULL);
         return true;
     }
+    static uint8_t last_mods;
+    uint8_t mod = (uint8_t)(ev->key ? 0 : (ev->mods ^ last_mods));   /* a modifier: the bit that changed */
+    last_mods = ev->mods;
+    plat_key_fn raw = s_raw_fn;
+    if (raw) { raw(ev->key, mod, ev->down, s_raw_arg); return true; }
     if (!ev->key) return false;
     bool chord = ev->mods & (T5KBD_MOD_CTRL | T5KBD_MOD_ALT);
     uint32_t k = ev->key;

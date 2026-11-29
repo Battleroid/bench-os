@@ -1,0 +1,11 @@
+# Thermal Camera: the Speed pop-up and recording a GIF
+wait 2000
+open thermal
+wait 1500
+shot r01-thermal
+key r ctrl
+wait 3000
+shot r02-recording
+key r ctrl
+wait 500
+shot r03-saved

@@ -25,6 +25,10 @@ typedef struct {
 int tsdb_channel(const char *id, const char *name, const char *unit, const char *source, int decimals);
 int tsdb_find(const char *id);
 void tsdb_set_live(int ch, bool live);
+/* Demand: charts on screen and the recorder touch the channels they use, so a costly sensor
+ * (the thermal camera) can rest while nobody is looking. tsdb_seen: ms of the last touch, 0 never. */
+void tsdb_touch(int ch);
+uint32_t tsdb_seen(int ch);
 void tsdb_push(int ch, uint32_t t_ms, float v);
 int tsdb_count(void);
 bool tsdb_info(int ch, tsdb_info_t *out);

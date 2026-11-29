@@ -1,0 +1,32 @@
+# Desktop picture: set one from Picture Viewer, then Tile and Stretch from Appearance
+wait 1500
+open picture /sd/DCIM/Test Landscape.png
+wait 1500
+tap 105 18
+wait 400
+shot w01-picture-menu
+tap 170 52
+wait 1200
+key w ctrl
+wait 600
+shot w02-desktop-fill
+open panels Appearance
+wait 800
+shot w03-appearance
+
+tap 477 282
+wait 400
+shot w04-popup-open
+tap 395 324
+wait 1200
+shot w05-stretch
+tap 477 282
+wait 400
+tap 370 198
+wait 1200
+shot w06-tile
+tap 477 282
+wait 400
+tap 380 240
+wait 800
+shot w07-none

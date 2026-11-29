@@ -1,5 +1,5 @@
 // Tab5 keyboard driver. Bit-banged I2C on G0 (SDA) / G1 (SCL): the keyboard is
-// polled every 15 ms, and both hardware I2C controllers are kept for the
+// polled every 15 ms while typing (30 ms when idle), and both hardware I2C controllers are kept for the
 // internal bus and the sensor backpack.
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +22,7 @@ static const char *TAG = "t5kbd";
 #define ADDR    0x6D
 #define REG_KEY 0x20
 #define POLL_MS 15
+#define POLL_IDLE_MS 30      /* after 3 s without keys: each read busy-waits about 0.5 ms */
 #define HALF_US 5            /* about 80 kHz */
 
 /* ---- bit-banged I2C (open drain: drive low, release high) ------------------------------- */
@@ -139,9 +140,11 @@ static void poll_task(void *arg)
     (void)arg;
     int last = 0xFF;
     uint32_t misses = 0;
+    TickType_t busy_until = 0;            /* poll fast while typing, at half the rate when idle */
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+        vTaskDelay(pdMS_TO_TICKS((int32_t)(xTaskGetTickCount() - busy_until) < 0 ? POLL_MS : POLL_IDLE_MS));
         int v = read_reg(REG_KEY);
+        if (v >= 0 && v != 0xFF) busy_until = xTaskGetTickCount() + pdMS_TO_TICKS(3000);
         if (v < 0) {
             if (s_present && ++misses > 20) { s_present = false; ESP_LOGW(TAG, "keyboard gone"); }
             continue;

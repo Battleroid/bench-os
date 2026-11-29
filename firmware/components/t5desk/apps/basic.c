@@ -205,9 +205,33 @@ static const char *const WALL_NAMES[] = { "Classic blue", "Periwinkle weave", "G
 static const uint32_t WALL_SW[] = { 0x34428e, 0x5d64b8, 0x55575e, 0x3d6f73 };
 static void on_wall(lv_event_t *e) { int i = ui_popup_get(lv_event_get_current_target_obj(e)); plat_setting_set("wall", i); wm_set_wallpaper(i); }
 static void on_dblcoll(lv_event_t *e) { plat_setting_set("dblcoll", ui_check_get(lv_event_get_current_target_obj(e))); }
+/* the desktop picture: None, or the chosen picture tiled, filling or stretched */
+static lv_obj_t *s_pic_caption;
+static void pic_caption(void)
+{
+    if (!s_pic_caption || !lv_obj_is_valid(s_pic_caption)) return;
+    char path[200], b[96];
+    if (wm_desktop_picture(path, sizeof path, NULL)) { const char *s = strrchr(path, '/'); snprintf(b, sizeof b, "%s", s ? s + 1 : path); }
+    else snprintf(b, sizeof b, "choose one in Picture Viewer's Picture menu");
+    lv_label_set_text(s_pic_caption, b);
+}
+static void on_pic_mode(lv_event_t *e)
+{
+    lv_obj_t *p = lv_event_get_current_target_obj(e);
+    int i = ui_popup_get(p);
+    char path[200], err[96];
+    bool have = wm_desktop_picture(path, sizeof path, NULL);
+    static const char *const ok[] = { "OK" };
+    if (i == 0) wm_set_desktop_picture(NULL, 0, err, sizeof err);
+    else if (!have) {
+        ui_popup_set(p, 0);
+        wm_alert_kind(WM_NOTE, "Choose a picture first.", "Open one in Picture Viewer and choose Set as Desktop Picture from its Picture menu.", ok, 1, 0, NULL, NULL);
+    } else if (!wm_set_desktop_picture(path, i - 1, err, sizeof err)) wm_alert_kind(WM_STOP, "The picture can't be used.", err, ok, 1, 0, NULL, NULL);
+    pic_caption();
+}
 static void appearance_build(void)
 {
-    lv_obj_t *b = panel_window(P_APPEARANCE, 340, 210);
+    lv_obj_t *b = panel_window(P_APPEARANCE, 340, 240);
     lv_obj_t *g = ui_group(b, "Desktop", false);
     wm_item_t walls[4];
     memset(walls, 0, sizeof walls);
@@ -215,7 +239,17 @@ static void appearance_build(void)
     lv_obj_t *slot = ui_labeled(g, "Wallpaper:", 80);
     lv_obj_t *pw = ui_popup(slot, walls, 4, plat_setting_get("wall", 0), 170, on_wall, NULL);
     wm_help(pw, "Wallpaper", "The pattern behind every window.");
-    ui_caption(g, "fills the desktop behind every window", 85);
+    static const char *const MODES[] = { "None", "Tile", "Fill", "Stretch" };
+    wm_item_t modes[4];
+    memset(modes, 0, sizeof modes);
+    for (int i = 0; i < 4; i++) modes[i].label = MODES[i];
+    int mode = 0;
+    int sel = wm_desktop_picture(NULL, 0, &mode) ? mode + 1 : 0;
+    slot = ui_labeled(g, "Picture:", 80);
+    lv_obj_t *pp = ui_popup(slot, modes, 4, sel, 170, on_pic_mode, NULL);
+    wm_help(pp, "Desktop picture", "A picture over the pattern: repeated (Tile), covering the screen (Fill, the edges cropped) or squeezed to fit (Stretch).");
+    s_pic_caption = ui_caption(g, "", 85);
+    pic_caption();
     g = ui_group(b, "Windows", false);
     lv_obj_t *ck = ui_check(g, "Double-tap a title bar to collapse it", plat_setting_get("dblcoll", 1), on_dblcoll, NULL);
     wm_help(ck, "Double-tap to collapse", "When on, double-tapping a title bar rolls the window up to just its title.");

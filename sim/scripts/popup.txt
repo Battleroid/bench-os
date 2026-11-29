@@ -1,0 +1,10 @@
+# Drag a window's title bar to the bottom edge: it becomes a pop-up tab; tap the tab to open it
+wait 1500
+shot p01-before
+drag 440 80 440 712 16
+wait 600
+shot p02-tab
+tap 950 700
+wait 600
+shot p03-popped
+

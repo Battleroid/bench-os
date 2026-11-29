@@ -7,6 +7,7 @@
 #include <string.h>
 #include <time.h>
 #include "t5desk/app.h"
+#include "t5desk/gif.h"
 #include "t5desk/plat.h"
 #include "t5desk/theme.h"
 #include "t5desk/widgets.h"
@@ -17,6 +18,7 @@
 #define IMG_W 256                       /* points: 8 per sensor pixel */
 #define IMG_H 192
 #define SCALE_H 8
+#define MAXW 1024                       /* the picture's width in pixels, at most (512 at 2x) */
 
 enum { PAL_IRON, PAL_RAINBOW, PAL_GREY, PAL_N };
 static const char *const PAL_NAMES[PAL_N] = { "Iron", "Rainbow", "Grey" };
@@ -30,7 +32,7 @@ static const char *const RNG_NAMES[RNG_N] = { "Automatic", "15 to 40 \xc2\xb0""C
 
 static PSRAM_BSS struct {
     wm_win_t *w;
-    lv_obj_t *stage, *img, *scale, *lo, *hi, *v_max, *v_min, *v_mid, *v_spot, *status, *freeze, *cross, *spot_mark;
+    lv_obj_t *stage, *img, *scale, *lo, *hi, *v_max, *v_min, *v_mid, *v_spot, *status, *freeze, *cross, *spot_mark, *hot_mark, *cold_mark;
     lv_draw_buf_t *buf, *sbuf;
     lv_timer_t *tick;
     float raw[TW * TH], d[TW * TH], ta;     /* d: as shown (after mirror / upside down) */
@@ -40,10 +42,20 @@ static PSRAM_BSS struct {
     int pal, rng, spot;                     /* spot: index into d, -1 none */
     bool frozen, mirror, flip, have;
     uint16_t lut[256];
+    uint8_t pal888[256][3];                 /* the same palette, for GIFs */
     char saved[64];
     wm_item_t items[8];
     wm_menu_t menu;
+    int hz;                                 /* updates a second asked of the camera */
+    lv_obj_t *rec;
+    gif_t *gif;                             /* recording */
+    uint32_t gif_start_ms, gif_last_ms, gif_frames;
+    char gif_name[48];
 } T;
+static PSRAM_BSS uint8_t s_g[TW * TH];      /* the picture in palette steps, 32 x 24 */
+#define GIF_W (TW * 5)                      /* 160 x 120 */
+#define GIF_H (TH * 5)
+#define GIF_MAX_S 60
 
 static uint16_t rgb565(uint32_t c) { return (uint16_t)(((c >> 19) & 0x1f) << 11 | ((c >> 10) & 0x3f) << 5 | ((c >> 3) & 0x1f)); }
 static void build_lut(void)
@@ -59,6 +71,7 @@ static void build_lut(void)
         int g = (int)(((a >> 8) & 255) * (1 - u) + ((b >> 8) & 255) * u);
         int bl = (int)((a & 255) * (1 - u) + (b & 255) * u);
         T.lut[i] = rgb565((uint32_t)(r << 16 | g << 8 | bl));
+        T.pal888[i][0] = (uint8_t)r; T.pal888[i][1] = (uint8_t)g; T.pal888[i][2] = (uint8_t)bl;
     }
 }
 static void fmt_t(char *b, size_t n, float v) { snprintf(b, n, "%.1f \xc2\xb0""C", v); }
@@ -67,27 +80,32 @@ static void fmt_t(char *b, size_t n, float v) { snprintf(b, n, "%.1f \xc2\xb0""C
 static void paint_scale(void)
 {
     if (!T.sbuf) return;
-    int w = T.sbuf->header.w, h = T.sbuf->header.h;
-    for (int y = 0; y < h; y++) {
-        uint16_t *row = (uint16_t *)(T.sbuf->data + y * T.sbuf->header.stride);
-        for (int x = 0; x < w; x++) row[x] = T.lut[x * 255 / LV_MAX(1, w - 1)];
+    static int painted = -1;                  /* the bar only changes with the palette */
+    if (painted != T.pal || lv_image_get_src(T.scale) != T.sbuf) {
+        int w = T.sbuf->header.w, h = T.sbuf->header.h;
+        for (int y = 0; y < h; y++) {
+            uint16_t *row = (uint16_t *)(T.sbuf->data + y * T.sbuf->header.stride);
+            for (int x = 0; x < w; x++) row[x] = T.lut[x * 255 / LV_MAX(1, w - 1)];
+        }
+        lv_image_set_src(T.scale, T.sbuf);
+        lv_obj_invalidate(T.scale);
+        painted = T.pal;
     }
-    lv_image_set_src(T.scale, T.sbuf);
-    lv_obj_invalidate(T.scale);
-    char b[24];
-    fmt_t(b, sizeof b, T.lo_t); lv_label_set_text(T.lo, b);
-    fmt_t(b, sizeof b, T.hi_t); lv_label_set_text(T.hi, b);
+    char b[24];                               /* labels: set only when the text changes */
+    fmt_t(b, sizeof b, T.lo_t); if (strcmp(lv_label_get_text(T.lo), b)) lv_label_set_text(T.lo, b);
+    fmt_t(b, sizeof b, T.hi_t); if (strcmp(lv_label_get_text(T.hi), b)) lv_label_set_text(T.hi, b);
 }
 
-/* bilinear from 32 x 24 up to the picture's pixels, in palette steps */
-static void render(void)
+/* The picture in palette steps (s_g), over the range shown. While a GIF records, the range
+ * holds still so its colours keep one meaning from frame to frame. */
+static void normalize(void)
 {
-    if (!T.buf || !T.have) return;
     float mn = 1e9f, mx = -1e9f;
     for (int i = 0; i < TW * TH; i++) { if (T.d[i] < mn) mn = T.d[i]; if (T.d[i] > mx) mx = T.d[i]; }
     float lo, hi;
     if (T.rng == RNG_ROOM) { lo = 15; hi = 40; }
     else if (T.rng == RNG_WIDE) { lo = 0; hi = 100; }
+    else if (T.gif && T.hi_t > T.lo_t) { lo = T.lo_t; hi = T.hi_t; }
     else {
         if (mx - mn < 3) { float c = (mx + mn) / 2; mn = c - 1.5f; mx = c + 1.5f; }
         bool first = T.lo_t == 0 && T.hi_t == 0;            /* ease toward the new range so it doesn't flicker */
@@ -96,36 +114,43 @@ static void render(void)
     }
     T.lo_t = lo;
     T.hi_t = hi;
-    static PSRAM_BSS uint8_t g[TW * TH];
     float k = 255.f / (hi - lo);
-    for (int i = 0; i < TW * TH; i++) { float v = (T.d[i] - lo) * k; g[i] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
-    int W = T.buf->header.w, H = T.buf->header.h;
-    static PSRAM_BSS int16_t x0[2048];
-    static PSRAM_BSS uint8_t fx[2048];
-    for (int x = 0; x < W && x < 2048; x++) {
-        float s = (x + 0.5f) * TW / W - 0.5f;
+    for (int i = 0; i < TW * TH; i++) { float v = (T.d[i] - lo) * k; s_g[i] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
+}
+
+/* Bilinear from 32 x 24 up to W x H, separable: first stretch each of the 24 sensor rows across
+ * the width (8.8 fixed point), then each output row is one blend of two stretched rows, about a
+ * third of the work of blending four pixels for every output pixel. Out to palette indices
+ * (idx, a GIF frame) or to screen colours (rgb, with its stride in bytes). */
+static void stretch(int W, int H, uint8_t *idx, uint8_t *rgb, int stride)
+{
+    static PSRAM_BSS uint16_t hrow[TH][MAXW];
+    if (W > MAXW) W = MAXW;
+    for (int x = 0; x < W; x++) {
+        int s = ((2 * x + 1) * TW * 256 / W - 256) / 2;        /* source x in 1/256ths, pixel centres */
         if (s < 0) s = 0;
-        if (s > TW - 1) s = TW - 1;
-        int i = (int)s;
-        if (i > TW - 2) i = TW - 2;
-        x0[x] = (int16_t)i;
-        fx[x] = (uint8_t)((s - i) * 255);
+        if (s > (TW - 1) * 256) s = (TW - 1) * 256;
+        int i = s >> 8, f = s & 255;
+        if (i > TW - 2) { i = TW - 2; f = 256; }
+        for (int r = 0; r < TH; r++) hrow[r][x] = (uint16_t)(s_g[r * TW + i] * (256 - f) + s_g[r * TW + i + 1] * f);
     }
     for (int y = 0; y < H; y++) {
-        float s = (y + 0.5f) * TH / H - 0.5f;
+        int s = ((2 * y + 1) * TH * 256 / H - 256) / 2;
         if (s < 0) s = 0;
-        if (s > TH - 1) s = TH - 1;
-        int j = (int)s;
-        if (j > TH - 2) j = TH - 2;
-        int fy = (int)((s - j) * 255);
-        const uint8_t *r0 = g + j * TW, *r1 = r0 + TW;
-        uint16_t *dst = (uint16_t *)(T.buf->data + y * T.buf->header.stride);
-        for (int x = 0; x < W; x++) {
-            int i = x0[x], f = fx[x];
-            int a = r0[i] * (255 - f) + r0[i + 1] * f, b = r1[i] * (255 - f) + r1[i + 1] * f;
-            dst[x] = T.lut[(a * (255 - fy) + b * fy) / 65025];
-        }
+        if (s > (TH - 1) * 256) s = (TH - 1) * 256;
+        int j = s >> 8, fy = s & 255;
+        if (j > TH - 2) { j = TH - 2; fy = 256; }
+        const uint16_t *a = hrow[j], *b = hrow[j + 1];
+        if (idx) { uint8_t *d = idx + y * W; for (int x = 0; x < W; x++) d[x] = (uint8_t)((a[x] * (256 - fy) + b[x] * fy) >> 16); }
+        if (rgb) { uint16_t *d = (uint16_t *)(rgb + y * stride); for (int x = 0; x < W; x++) d[x] = T.lut[(a[x] * (256 - fy) + b[x] * fy) >> 16]; }
     }
+}
+
+static void render(void)
+{
+    if (!T.buf || !T.have) return;
+    normalize();
+    stretch(T.buf->header.w, T.buf->header.h, NULL, T.buf->data, (int)T.buf->header.stride);
     lv_image_set_src(T.img, T.buf);
     lv_obj_invalidate(T.img);
     paint_scale();
@@ -141,16 +166,31 @@ static void place_marks(void)
     lv_obj_remove_flag(T.spot_mark, LV_OBJ_FLAG_HIDDEN);
 }
 
+/* the hottest and coldest pixels' rings, at that pixel's centre (-1 hides) */
+static void mark_at(lv_obj_t *m, int i)
+{
+    if (!m) return;
+    if (i < 0) { lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN); return; }
+    int W = PT(IMG_W), H = PT(IMG_H);
+    int cx = (i % TW) * W / TW + W / TW / 2, cy = (i / TW) * H / TH + H / TH / 2;
+    int mw = lv_obj_get_width(m), mh = lv_obj_get_height(m);          /* kept whole inside the picture */
+    lv_obj_set_pos(m, LV_CLAMP(0, cx - mw / 2, W - mw), LV_CLAMP(0, cy - mh / 2, H - mh));
+    lv_obj_remove_flag(m, LV_OBJ_FLAG_HIDDEN);
+}
 static void set_view(void);
 static void readouts(void)
 {
     set_view();
     char b[96];
     if (!T.have) {
+        mark_at(T.hot_mark, -1); mark_at(T.cold_mark, -1);
         lv_label_set_text(T.v_max, "--"); lv_label_set_text(T.v_min, "--"); lv_label_set_text(T.v_mid, "--"); lv_label_set_text(T.v_spot, "--");
     } else {
         float mn = 1e9f, mx = -1e9f;
-        for (int i = 0; i < TW * TH; i++) { if (T.d[i] < mn) mn = T.d[i]; if (T.d[i] > mx) mx = T.d[i]; }
+        int imn = 0, imx = 0;
+        for (int i = 0; i < TW * TH; i++) { if (T.d[i] < mn) { mn = T.d[i]; imn = i; } if (T.d[i] > mx) { mx = T.d[i]; imx = i; } }
+        mark_at(T.hot_mark, imx);
+        mark_at(T.cold_mark, imn);
         float mid = (T.d[11 * TW + 15] + T.d[11 * TW + 16] + T.d[12 * TW + 15] + T.d[12 * TW + 16]) / 4;
         fmt_t(b, sizeof b, mx); lv_label_set_text(T.v_max, b);
         fmt_t(b, sizeof b, mn); lv_label_set_text(T.v_min, b);
@@ -159,12 +199,18 @@ static void readouts(void)
         else lv_label_set_text(T.v_spot, "tap the picture");
     }
     lv_obj_set_style_text_font(T.v_spot, ui_font(T.spot >= 0 && T.have ? T5F_VALUE : T5F_META), 0);
+    bool limited = false;
+    plat_thermal_rate(0, &limited);
     if (!T.have) snprintf(b, sizeof b, "No thermal camera. Plug an MLX90640 into the backpack.");
+    else if (T.gif) snprintf(b, sizeof b, "Recording \xc2\xb7 %lu s \xc2\xb7 %lu frames", (unsigned long)((plat_ms() - T.gif_start_ms) / 1000), (unsigned long)T.gif_frames);
     else if (T.saved[0]) snprintf(b, sizeof b, "Saved \"%s\"", T.saved);
+    else if (limited) snprintf(b, sizeof b, "The bus couldn't keep up: back to 8 Hz");
     else if (T.frozen) snprintf(b, sizeof b, "Frozen \xc2\xb7 tap Resume to go live");
-    else if (T.rate > 0) snprintf(b, sizeof b, "Sensor %.1f \xc2\xb0""C \xc2\xb7 %.0f updates a second", T.ta, T.rate);
+    else if (T.rate > 0) snprintf(b, sizeof b, "Sensor %.1f \xc2\xb0""C \xc2\xb7 %.0f Hz", T.ta, T.rate);
     else snprintf(b, sizeof b, "Sensor %.1f \xc2\xb0""C", T.ta);
     lv_label_set_text(T.status, b);
+    lv_obj_set_style_text_color(T.status, lv_color_hex(T.gif ? C_DOWN : C_INK), 0);
+    if (T.rec) { if (T.have) lv_obj_remove_state(T.rec, LV_STATE_DISABLED); else lv_obj_add_state(T.rec, LV_STATE_DISABLED); }
     lv_label_set_text(lv_obj_get_child(T.freeze, 0), T.frozen ? "Resume" : "Freeze");
     if (T.have) lv_obj_remove_state(T.freeze, LV_STATE_DISABLED); else lv_obj_add_state(T.freeze, LV_STATE_DISABLED);
 }
@@ -182,9 +228,84 @@ static void orient(bool smooth)
         }
 }
 
+/* ---- recording an animated GIF: 160 x 120, every update, up to a minute ---------------------- */
+static void gif_stop(bool keep)
+{
+    if (!T.gif) return;
+    bool ok = gif_close(T.gif);
+    T.gif = NULL;
+    if (T.rec) lv_label_set_text(lv_obj_get_child(T.rec, 0), "Record");
+    if (!keep) return;
+    if (ok) { snprintf(T.saved, sizeof T.saved, "%s (%lu frames)", T.gif_name, (unsigned long)T.gif_frames); plat_sound("click"); }
+    else {
+        static const char *const btn[] = { "OK" };
+        wm_alert_kind(WM_STOP, "The recording couldn't be saved.", "Check that the card isn't full or locked.", btn, 1, 0, NULL, NULL);
+    }
+}
+static void gif_add(uint32_t now)
+{
+    static PSRAM_BSS uint8_t frame[GIF_W * GIF_H];
+    stretch(GIF_W, GIF_H, frame, NULL, 0);
+    /* each frame shows until the next: write it with the time since the last one */
+    int cs = T.gif_frames ? (int)LV_CLAMP(2, (now - T.gif_last_ms + 5) / 10, 100) : 100 / LV_MAX(1, T.hz);
+    T.gif_last_ms = now;
+    if (!gif_frame(T.gif, frame, cs)) { gif_stop(true); return; }
+    T.gif_frames++;
+    if (now - T.gif_start_ms >= GIF_MAX_S * 1000u) gif_stop(true);
+}
+static void act_record(void *a)
+{
+    (void)a;
+    if (T.gif) { gif_stop(true); readouts(); return; }
+    if (!T.have) return;
+    if (!plat_volume_present("/sd")) {
+        static const char *const btn[] = { "OK" };
+        wm_alert_kind(WM_NOTE, "Put a microSD card in first.", "Recordings go to the card's Thermal folder.", btn, 1, 0, NULL, NULL);
+        return;
+    }
+    char dir[200], stamp[40], vp[120], real[240];
+    plat_path("/sd/Thermal", dir, sizeof dir);
+    plat_mkdir(dir);
+    time_t t = time(NULL);
+    if (t > 1700000000) { struct tm tm; localtime_r(&t, &tm); strftime(stamp, sizeof stamp, "%Y-%m-%d %H%M%S", &tm); }
+    else snprintf(stamp, sizeof stamp, "%lu", (unsigned long)(plat_ms() / 1000));
+    snprintf(T.gif_name, sizeof T.gif_name, "Thermal %s.gif", stamp);
+    snprintf(vp, sizeof vp, "/sd/Thermal/%s", T.gif_name);
+    plat_path(vp, real, sizeof real);
+    T.gif = gif_open(real, GIF_W, GIF_H, (const uint8_t (*)[3])T.pal888);
+    if (!T.gif) {
+        static const char *const btn[] = { "OK" };
+        wm_alert_kind(WM_STOP, "The recording couldn't start.", "The card may be full or locked.", btn, 1, 0, NULL, NULL);
+        return;
+    }
+    T.gif_start_ms = T.gif_last_ms = plat_ms();
+    T.gif_frames = 0;
+    T.saved[0] = 0;
+    T.frozen = false;
+    lv_label_set_text(lv_obj_get_child(T.rec, 0), "Stop");
+    plat_sound("record");
+    readouts();
+}
+static void on_record(lv_event_t *e) { (void)e; act_record(NULL); }
+
+/* the camera's speed: updates a second (the picture refreshes this often, when the screen can) */
+static const int HZ[] = { 1, 2, 4, 8, 16, 32 };
+static void set_hz(int hz)
+{
+    T.hz = plat_thermal_rate(hz, NULL);
+    plat_setting_set("th_hz", T.hz);
+    if (T.tick) lv_timer_set_period(T.tick, (uint32_t)LV_CLAMP(15, 1000 / (2 * T.hz), 100));   /* look twice per update */
+    T.n_updates = 0;
+    T.stamp_ms = plat_ms();
+    T.rate = 0;
+}
+static void on_hz(lv_event_t *e) { set_hz(HZ[ui_popup_get(lv_event_get_current_target_obj(e))]); }
+
 static void on_tick(lv_timer_t *t)
 {
     (void)t;
+    bool showing = !T.w || wm_showing(T.w);
+    if (!showing && !T.gif) return;            /* collapsed or hidden, not recording: no work at all */
     static PSRAM_BSS float tmp[TW * TH];
     float ta;
     uint32_t seq = plat_thermal_frame(tmp, &ta);
@@ -203,8 +324,8 @@ static void on_tick(lv_timer_t *t)
     T.ta = ta;
     orient(T.have);
     T.have = true;
-    render();
-    readouts();
+    if (showing) { render(); readouts(); } else normalize();
+    if (T.gif) gif_add(now);
 }
 
 static void on_tap(lv_event_t *e)
@@ -300,12 +421,13 @@ static void on_save(lv_event_t *e) { (void)e; act_save(NULL); }
 static void on_freeze(lv_event_t *e) { (void)e; T.frozen = !T.frozen; T.saved[0] = 0; readouts(); }
 static void on_pal(lv_event_t *e) { T.pal = ui_popup_get(lv_event_get_current_target_obj(e)); plat_setting_set("th_pal", T.pal); build_lut(); render(); }
 static void on_rng(lv_event_t *e) { T.rng = ui_popup_get(lv_event_get_current_target_obj(e)); plat_setting_set("th_rng", T.rng); T.lo_t = T.hi_t = 0; render(); }
-static void on_key(wm_win_t *w, uint32_t k, uint8_t mods) { (void)w; (void)mods; if (k == 's' || k == 'S') act_save(NULL); }
+static void on_key(wm_win_t *w, uint32_t k, uint8_t mods) { (void)w; (void)mods; if (k == 's' || k == 'S') act_save(NULL); else if (k == 'r' || k == 'R') act_record(NULL); }
 static void on_focus(wm_win_t *w) { (void)w; set_view(); }
 
 static void closed(wm_win_t *w)
 {
     (void)w;
+    gif_stop(true);                             /* closing finishes a recording, it doesn't lose it */
     if (T.tick) lv_timer_delete(T.tick);
     lv_image_set_src(T.img, NULL);
     lv_image_set_src(T.scale, NULL);
@@ -400,6 +522,14 @@ static void thermal_open(const char *arg)
     wm_help(T.img, "Spot", "Tap anywhere on the picture to read that spot's temperature.");
     T.cross = mark(T.img, 12, false);
     T.spot_mark = mark(T.img, 10, true);
+    for (int k = 0; k < 2; k++) {                         /* hottest (red) and coldest (blue) rings */
+        lv_obj_t *m = mark(T.img, 12, true);
+        lv_obj_set_style_radius(m, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_color(m, lv_color_hex(k ? C_S1 : C_DOWN), 0);
+        lv_obj_set_style_outline_color(m, lv_color_hex(C_HI), 0);
+        lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN);
+        if (k) T.cold_mark = m; else T.hot_mark = m;
+    }
     T.buf = lv_draw_buf_create(PT(IMG_W), PT(IMG_H), LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
     if (T.buf) lv_draw_buf_clear(T.buf, NULL);
     T.scale = lv_image_create(left);
@@ -423,6 +553,8 @@ static void thermal_open(const char *arg)
     lv_obj_t *g = ui_group(right, "Readings", false);
     reading(g, "Hottest", &T.v_max);
     reading(g, "Coldest", &T.v_min);
+    lv_obj_set_style_text_color(T.v_max, lv_color_hex(C_DOWN), 0);   /* match their rings on the picture */
+    lv_obj_set_style_text_color(T.v_min, lv_color_hex(C_S1), 0);
     reading(g, "Centre", &T.v_mid);
     reading(g, "Spot", &T.v_spot);
     lv_obj_set_style_min_height(T.v_spot, lv_font_get_line_height(ui_font(T5F_VALUE)), 0);   /* hint or value: same height */
@@ -433,6 +565,13 @@ static void thermal_open(const char *arg)
     wm_help(pp, "Colours", "Iron and Rainbow make small differences easy to see; Grey is plain.");
     lv_obj_t *rp = ui_popup(right, ri, RNG_N, T.rng, 140, on_rng, NULL);
     wm_help(rp, "Range", "Automatic stretches the colours over what's in view; a fixed range keeps them comparable.");
+    wm_item_t hi_[6];
+    static const char *const HZ_NAMES[6] = { "1 Hz", "2 Hz", "4 Hz", "8 Hz", "16 Hz", "32 Hz" };
+    int hsel = 2;
+    T.hz = plat_thermal_rate(0, NULL);
+    for (int i = 0; i < 6; i++) { hi_[i] = (wm_item_t){ .label = HZ_NAMES[i] }; if (HZ[i] == T.hz) hsel = i; }
+    lv_obj_t *hp = ui_popup(right, hi_, 6, hsel, 140, on_hz, NULL);
+    wm_help(hp, "Refresh rate", "How often the camera updates. Faster shows movement better but is noisier; 16 and 32 Hz run the bus at 1 MHz.");
 
     /* bottom: status and buttons */
     lv_obj_t *row = lv_obj_create(b);
@@ -445,11 +584,15 @@ static void thermal_open(const char *arg)
     lv_label_set_long_mode(T.status, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_t *sv = ui_button(row, "Save", false, on_save, NULL);
     wm_help(sv, "Save", "Saves the picture (BMP) and every spot's temperature (CSV) to the card's Thermal folder.");
+    T.rec = ui_button(row, "Record", false, on_record, NULL);
+    wm_help(T.rec, "Record", "Records an animated GIF of the picture (up to a minute) to the card's Thermal folder.");
     T.freeze = ui_button(row, "Freeze", true, on_freeze, NULL);
     lv_obj_update_layout(b);
     place_marks();
     T.stamp_ms = plat_ms();
     T.tick = lv_timer_create(on_tick, 100, NULL);
+    set_hz(T.hz);
+    wm_fit_height(T.w);
     on_tick(NULL);
     readouts();
     paint_scale();

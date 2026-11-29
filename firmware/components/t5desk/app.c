@@ -238,6 +238,9 @@ static void dash_open(void *arg) { (void)arg; app_open("dashboards", NULL); }
 static void open_start(lv_timer_t *t) { (void)t; app_open("dashboards", NULL); }
 
 static void startup_show(void);
+/* Optional apps from bench-os-apps (their own licences, their own repository): a build that
+ * includes them overrides this to register them. */
+__attribute__((weak)) void bench_apps_register(void) {}
 void desk_start(void)
 {
     app_about_register();
@@ -252,6 +255,7 @@ void desk_start(void)
     app_media_register();
     app_suite_register();
     app_luatools_register();
+    bench_apps_register();
     static bool icons_done;
     if (!icons_done) {
         icons_done = true;

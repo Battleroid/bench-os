@@ -101,6 +101,7 @@ static void tick(lv_timer_t *t)
         uint32_t ts;
         tsdb_info_t info;
         put(",");
+        tsdb_touch(R.ch[i]);                         /* logging it: keep its sensor running */
         if (R.ch[i] < 0 || !tsdb_last(R.ch[i], &v, &ts) || now - ts > 2 * R.st.interval_ms) continue;
         int dec = tsdb_info(R.ch[i], &info) ? info.decimals + 1 : 3;   /* one digit more than shown */
         snprintf(b, sizeof b, "%.*f", dec > 6 ? 6 : dec, (double)v);

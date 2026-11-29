@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 #include "t5desk/app.h"
+#include "t5desk/picio.h"
 #include "t5desk/plat.h"
 #include "t5desk/theme.h"
 #include "t5desk/widgets.h"
@@ -78,71 +79,9 @@ static void refit(void)
 }
 static bool decode(const char *path, char *err, size_t n)
 {
-    char real[220];
-    plat_path(path, real, sizeof real);
-    FILE *f = fopen(real, "rb");
-    if (!f) { snprintf(err, n, "The file couldn't be opened."); return false; }
-    fseek(f, 0, SEEK_END);
-    long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (len <= 0 || len > 12 * 1024 * 1024) { fclose(f); snprintf(err, n, "The picture is too big to open."); return false; }
-    uint8_t *data = plat_realloc(NULL, (size_t)len);
-    bool ok = data && fread(data, 1, (size_t)len, f) == (size_t)len;
-    fclose(f);
-    if (!ok) { plat_realloc(data, 0); snprintf(err, n, "The file couldn't be read."); return false; }
     free(PV.full);
     PV.full = NULL;
-    if (len > 3 && data[0] == 0xff && data[1] == 0xd8) {
-        int w, h;
-        ok = plat_jpeg_decode(data, (size_t)len, &PV.full, &w, &h);
-        if (ok) { PV.fw = w; PV.fh = h; } else snprintf(err, n, "This JPEG can't be shown (it may be progressive, or too big).");
-    }
-#if LV_USE_LODEPNG
-    else if (len > 8 && !memcmp(data, "\x89PNG", 4)) {
-        unsigned char *out = NULL;
-        unsigned w = 0, h = 0;
-        unsigned e = lodepng_decode32(&out, &w, &h, data, (size_t)len);
-        lv_draw_buf_t *db = (lv_draw_buf_t *)out;              /* LVGL's lodepng: an RGBA draw buffer */
-        ok = !e && db && w && h && (uint64_t)w * h <= 3000u * 2000u;
-        if (ok) {
-            PV.full = malloc((size_t)w * h * 2);
-            ok = PV.full != NULL;
-            for (unsigned y = 0; ok && y < h; y++) {
-                const uint8_t *s = db->data + y * db->header.stride;
-                for (unsigned x = 0; x < w; x++, s += 4) {
-                    unsigned a = s[3];                          /* over the dark stage */
-                    unsigned r = s[0] * a / 255 + 0x1c * (255 - a) / 255, g = s[1] * a / 255 + 0x1c * (255 - a) / 255, b = s[2] * a / 255 + 0x22 * (255 - a) / 255;
-                    PV.full[(size_t)y * w + x] = (uint16_t)((r & 0xf8) << 8 | (g & 0xfc) << 3 | b >> 3);
-                }
-            }
-            PV.fw = (int)w; PV.fh = (int)h;
-        }
-        if (db) lv_draw_buf_destroy(db);
-        if (!ok) snprintf(err, n, "This PNG can't be shown.");
-    }
-#endif
-    else if (len > 54 && data[0] == 'B' && data[1] == 'M') {      /* uncompressed 24- or 32-bit BMP */
-#define LE32(p) ((uint32_t)(p)[0] | (uint32_t)(p)[1] << 8 | (uint32_t)(p)[2] << 16 | (uint32_t)(p)[3] << 24)
-        uint32_t off = LE32(data + 10), comp = LE32(data + 30);
-        int32_t w = (int32_t)LE32(data + 18), h = (int32_t)LE32(data + 22);
-        int bpp = data[28] | data[29] << 8;
-        bool top_down = h < 0;
-        if (top_down) h = -h;
-        int stride = (int)(((int64_t)w * bpp / 8 + 3) & ~3);
-        ok = (comp == 0 || (comp == 3 && bpp == 32)) && (bpp == 24 || bpp == 32) && w > 0 && h > 0 && (int64_t)w * h <= 3000 * 2000
-             && off + (uint64_t)stride * h <= (uint64_t)len;
-        if (ok) ok = (PV.full = malloc((size_t)w * h * 2)) != NULL;
-        for (int y = 0; ok && y < h; y++) {
-            const uint8_t *s = data + off + (size_t)(top_down ? y : h - 1 - y) * stride;
-            for (int x = 0; x < w; x++, s += bpp / 8)
-                PV.full[(size_t)y * w + x] = (uint16_t)((s[2] & 0xf8) << 8 | (s[1] & 0xfc) << 3 | s[0] >> 3);
-        }
-        if (ok) { PV.fw = w; PV.fh = h; } else snprintf(err, n, "This BMP can't be shown (only uncompressed 24- and 32-bit ones can).");
-#undef LE32
-    }
-    else { ok = false; snprintf(err, n, "It isn't a JPEG, PNG or BMP picture."); }
-    plat_realloc(data, 0);
-    return ok;
+    return picio_decode(path, &PV.full, &PV.fw, &PV.fh, err, n);
 }
 static void show(int i)
 {
@@ -172,6 +111,21 @@ static void resized(wm_win_t *w, int cw, int ch) { (void)w; (void)cw; (void)ch; 
 static void on_key(wm_win_t *w, uint32_t k, uint8_t mods) { (void)w; (void)mods; if (k == LV_KEY_LEFT) on_prev(NULL); else if (k == LV_KEY_RIGHT) on_next(NULL); }
 static void on_plain_key(lv_event_t *e) { on_key(NULL, lv_event_get_key(e), 0); }      /* the arrows, without Ctrl */
 static void focused(wm_win_t *w) { (void)w; ui_key_catcher_focus(PV.catcher); }
+/* Picture menu: this picture on the desktop (Fill, unless another way was chosen before) */
+static void act_desktop(void *a)
+{
+    (void)a;
+    static const char *const ok[] = { "OK" };
+    if (!PV.n || !PV.full) return;
+    char path[240], err[96];
+    snprintf(path, sizeof path, "%s/%s", PV.dir, PV.names[PV.cur]);
+    int mode = 1;
+    wm_desktop_picture(NULL, 0, &mode);
+    if (!wm_set_desktop_picture(path, mode, err, sizeof err)) { wm_alert_kind(WM_STOP, "The picture can't be used.", err, ok, 1, 0, NULL, NULL); return; }
+    plat_sound("click");
+}
+static const wm_item_t PIC_ITEMS[] = { { .label = "Set as Desktop Picture", .fn = act_desktop } };
+static const wm_menu_t PIC_MENU = { "Picture", PIC_ITEMS, 1 };
 static void closed(wm_win_t *w)
 {
     (void)w;
@@ -183,6 +137,7 @@ static void picture_open(const char *arg)
 {
     if (!PV.w) {
         wm_win_cfg_t c = { .title = "Picture Viewer", .x = -1, .w = 580, .h = 380, .resizable = true, .app_name = "Picture Viewer",
+                           .menus = &PIC_MENU, .menu_count = 1,
                            .on_close = closed, .on_resize = resized, .on_key = on_key, .on_focus = focused };
         PV.w = wm_window(&c);
         lv_obj_t *col = lv_obj_create(wm_content(PV.w));

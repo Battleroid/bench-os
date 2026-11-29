@@ -37,9 +37,10 @@ static lv_obj_t *mrow(lv_obj_t *parent, int gap)
 
 /* ---- Media Player --------------------------------------------------------------------------------- */
 #define PL_MAX 64
+#define PL_KIND_PT 66                     /* the Kind column's width */
 static PSRAM_BSS struct {
     wm_win_t *w;
-    lv_obj_t *stage, *art, *title, *info, *pos, *dur, *seek, *play, *list;
+    lv_obj_t *stage, *art, *title, *info, *pos, *dur, *seek, *play, *list, *folder;
     lv_timer_t *tick;
     char dir[160], files[PL_MAX][64];
     int nfiles, cur;
@@ -51,10 +52,10 @@ static void pl_paint_list(void)
 {
     for (uint32_t i = 0; i < lv_obj_get_child_count(MPL.list); i++) {
         lv_obj_t *r = lv_obj_get_child(MPL.list, (int32_t)i);
-        bool on = (int)i == MPL.cur;
-        lv_obj_set_style_bg_opa(r, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_t *l = lv_obj_get_child(r, -1);
-        if (l) lv_obj_set_style_text_color(l, lv_color_hex(C_INK), 0);           /* black on the light highlight */
+        if (lv_obj_get_child_count(r) < 2) continue;               /* the "no files" note */
+        bool on = (int)i == MPL.cur;                               /* the one playing: highlighted, black on lavender */
+        lv_obj_set_style_bg_color(lv_obj_get_child(r, 0), lv_color_hex(on ? C_THUMB : 0xe8e8e8), 0);
+        lv_obj_set_style_bg_color(lv_obj_get_child(r, 1), lv_color_hex(on ? C_THUMB : C_HI), 0);
     }
 }
 static void pl_set_play_label(bool playing)
@@ -111,20 +112,34 @@ static void pl_row_click(lv_event_t *e) { pl_play((int)(intptr_t)lv_event_get_us
 static void pl_build_list(void)
 {
     lv_obj_clean(MPL.list);
+    const char *fs = strrchr(MPL.dir, '/');
+    lv_label_set_text(MPL.folder, fs && fs[1] ? fs + 1 : MPL.dir);
     for (int i = 0; i < MPL.nfiles; i++) {
-        lv_obj_t *r = mrow(MPL.list, 6);
-        lv_obj_set_height(r, PT(20));
-        lv_obj_set_style_pad_hor(r, PT(4), 0);
-        lv_obj_set_style_bg_color(r, lv_color_hex(C_THUMB), 0);
+        lv_obj_t *r = mrow(MPL.list, 0);                          /* the row: name cell (shaded: sorted), kind cell */
+        lv_obj_set_size(r, LV_PCT(100), PT(19));
         lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(r, pl_row_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         const char *d = strrchr(MPL.files[i], '.');
-        lv_obj_t *ic = wm_icon(r, d && !strcasecmp(d, ".avi") ? "media" : "speaker", 12);
+        bool movie = d && !strcasecmp(d, ".avi");
+        lv_obj_t *nc = mrow(r, 4);
+        lv_obj_set_height(nc, LV_PCT(100));
+        lv_obj_set_flex_grow(nc, 1);
+        lv_obj_set_style_pad_left(nc, PT(4), 0);
+        lv_obj_set_style_bg_opa(nc, LV_OPA_COVER, 0);
+        lv_obj_remove_flag(nc, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(nc, LV_OBJ_FLAG_EVENT_BUBBLE);
+        lv_obj_t *ic = wm_icon(nc, movie ? "media" : "speaker", 16);
         lv_obj_remove_flag(ic, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_t *l = ui_label(r, MPL.files[i], T5F_BODY, C_INK);
+        lv_obj_t *l = ui_label(nc, MPL.files[i], T5F_BODY, C_INK);
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(l, 1);                                   /* the width comes from flex_grow: one line, cut with ... */
         lv_obj_set_flex_grow(l, 1);
+        lv_obj_t *k = ui_label(r, movie ? "movie" : d && !strcasecmp(d, ".mp3") ? "MP3 sound" : "WAV sound", T5F_META, C_INK);
+        lv_obj_set_size(k, PT(PL_KIND_PT), LV_PCT(100));
+        lv_label_set_long_mode(k, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_pad_left(k, PT(6), 0);
+        lv_obj_set_style_pad_top(k, PT(3), 0);
+        lv_obj_set_style_bg_opa(k, LV_OPA_COVER, 0);
     }
     if (!MPL.nfiles) {
         lv_obj_t *l = ui_label(MPL.list, "No sound or movie files here. Put music in the Music folder on the microSD card.", T5F_META, C_INK2);
@@ -228,11 +243,56 @@ static void player_open(const char *arg)
         wm_icon(tr, "speaker", 12);
         ui_slider(tr, 90, 0, 100, plat_setting_get("mvol", 100), 5, true, on_mvol, NULL);
         /* right: what's in the folder */
-        lv_obj_t *g = ui_group(root, "Playlist", false);           /* the group's body; its frame is the parent */
-        lv_obj_set_size(lv_obj_get_parent(g), PT(190), LV_PCT(100));
-        lv_obj_set_height(g, LV_PCT(100));
-        MPL.list = ui_scrollview(g, false);
-        ui_flex(MPL.list, LV_FLEX_FLOW_COLUMN, 1, 2);
+        /* a list view, as the Finder draws one: the folder's name, column headings (the sorted one
+         * darker), and rows with the sorted column shaded */
+        lv_obj_t *side = lv_obj_create(root);
+        lv_obj_remove_style_all(side);
+        lv_obj_set_size(side, PT(196), LV_PCT(100));
+        ui_flex(side, LV_FLEX_FLOW_COLUMN, 3, 0);
+        MPL.folder = ui_label(side, "", T5F_UI, C_INK);
+        lv_label_set_long_mode(MPL.folder, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_width(MPL.folder, LV_PCT(100));
+        lv_obj_t *box = lv_obj_create(side);
+        lv_obj_remove_style_all(box);
+        lv_obj_set_width(box, LV_PCT(100));
+        lv_obj_set_flex_grow(box, 1);
+        lv_obj_set_style_border_color(box, lv_color_hex(C_INK), 0);
+        lv_obj_set_style_border_width(box, ui_hair(), 0);
+        lv_obj_set_style_pad_all(box, ui_hair(), 0);
+        lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+        ui_flex(box, LV_FLEX_FLOW_COLUMN, 0, 0);
+        lv_obj_set_style_pad_all(box, ui_hair(), 0);
+        lv_obj_t *hdr = lv_obj_create(box);
+        lv_obj_remove_style_all(hdr);
+        lv_obj_set_size(hdr, LV_PCT(100), PT(17));
+        ui_flex(hdr, LV_FLEX_FLOW_ROW, 0, 0);
+        lv_obj_set_style_border_color(hdr, lv_color_hex(C_INK), 0);
+        lv_obj_set_style_border_width(hdr, ui_hair(), 0);
+        lv_obj_set_style_border_side(hdr, LV_BORDER_SIDE_BOTTOM, 0);
+        for (int c = 0; c < 2; c++) {
+            lv_obj_t *h = lv_obj_create(hdr);
+            lv_obj_remove_style_all(h);
+            lv_obj_set_height(h, LV_PCT(100));
+            if (c == 0) lv_obj_set_flex_grow(h, 1); else lv_obj_set_width(h, PT(PL_KIND_PT));
+            lv_obj_set_style_bg_color(h, lv_color_hex(c == 0 ? 0xa8a8a8 : C_FACE), 0);   /* sorted by name */
+            lv_obj_set_style_bg_opa(h, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_color(h, lv_color_hex(C_SH), 0);
+            lv_obj_set_style_border_width(h, ui_hair(), 0);
+            lv_obj_set_style_border_side(h, LV_BORDER_SIDE_RIGHT, 0);
+            ui_bevel(h, false);
+            lv_obj_t *l = ui_label(h, c == 0 ? "Name" : "Kind", T5F_BODY, C_INK);
+            lv_obj_align(l, c == 0 ? LV_ALIGN_CENTER : LV_ALIGN_LEFT_MID, c == 0 ? 0 : PT(6), 0);
+        }
+        lv_obj_t *corner = ui_box(hdr, 0, 0, 16, -1, C_FACE);     /* above the scroll bar, with the sort direction */
+        lv_obj_set_height(corner, LV_PCT(100));
+        ui_bevel(corner, false);
+        lv_obj_center(ui_glyph(corner, UI_GLYPH_UP, 8, 6));
+        MPL.list = ui_scrollview(box, false);
+        lv_obj_set_width(MPL.list, LV_PCT(100));
+        lv_obj_set_flex_grow(MPL.list, 1);
+        lv_obj_set_style_bg_color(MPL.list, lv_color_hex(C_HI), 0);
+        lv_obj_set_style_bg_opa(MPL.list, LV_OPA_COVER, 0);
+        ui_flex(MPL.list, LV_FLEX_FLOW_COLUMN, 0, 0);
         MPL.tick = lv_timer_create(pl_tick, 250, NULL);
     } else wm_focus(MPL.w);
     /* arg: a file to play (its folder becomes the list), or nothing: the Music folder */

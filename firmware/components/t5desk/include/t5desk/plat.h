@@ -147,6 +147,18 @@ int plat_gpio_read(int pin);                    /* 0, 1, or -1 when not allowed 
 #define PLAT_THERMAL_W 32
 #define PLAT_THERMAL_H 24
 uint32_t plat_thermal_frame(float *px, float *ambient);
+/* Updates a second (1, 2, 4, 8, 16, 32; 0 to just ask). Returns the rate asked for; *limited is
+ * true when the bus couldn't keep up and the camera fell back to 8. */
+int plat_thermal_rate(int hz, bool *limited);
+/* Raw keyboard, for games: while a function is set, every press and release goes to it (on the
+ * keyboard's own task) instead of the desktop. key: an LVGL key or a character, 0 for a modifier;
+ * mod: that modifier's PLAT_MOD_* bit. NULL gives the keyboard back to the desktop. */
+#define PLAT_MOD_SHIFT 0x01
+#define PLAT_MOD_SYM   0x02
+#define PLAT_MOD_CTRL  0x04
+#define PLAT_MOD_ALT   0x08
+typedef void (*plat_key_fn)(uint32_t key, uint8_t mod, bool down, void *arg);
+void plat_raw_keys(plat_key_fn fn, void *arg);
 int plat_air_validity(void);
 int plat_i2c_scan(uint8_t *found, int max);
 bool plat_i2c_write(uint8_t addr, const uint8_t *data, size_t n);

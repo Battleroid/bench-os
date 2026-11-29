@@ -143,6 +143,16 @@ static void camera_open(const char *arg)
     wm_help(C.shoot, "Take Picture", "Saves a JPEG to the card's DCIM folder.");
     wm_help(C.rec, "Record", "Records a movie (Motion JPEG, 1280 x 720) until you tap Stop.");
     C.tick = lv_timer_create(on_tick, 1000, NULL);
+    /* the view takes the frame's shape (16:9), so the preview fills it rather than letterboxing;
+     * the window grows or shrinks to match */
+    lv_obj_update_layout(C.view);
+    lv_obj_set_flex_grow(C.view, 0);
+    int edge = 2 * ui_hair(), k = (lv_obj_get_width(C.view) - edge) * 16 / 1280;   /* the preview scales in 1/16ths of 1280 x 720 */
+    if (k < 1) k = 1;
+    lv_obj_set_size(C.view, 1280 * k / 16 + edge, 720 * k / 16 + edge);
+    lv_obj_set_style_align(C.view, LV_ALIGN_CENTER, 0);
+    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    wm_fit_height(C.w);
     lv_obj_update_layout(C.view);
     paint();
     plat_camera_open(C.view, opened, NULL);

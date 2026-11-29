@@ -376,6 +376,21 @@ uint32_t plat_thermal_frame(float *px, float *ambient)
     return s_th_seq;
 }
 int plat_air_validity(void) { return 0; }
+void plat_raw_keys(plat_key_fn fn, void *arg) { (void)fn; (void)arg; }   /* the sim has no hardware keyboard */
+static int s_th_hz = 4;
+static lv_timer_t *s_th_timer;
+int plat_thermal_rate(int hz, bool *limited)
+{
+    if (hz > 0) {
+        static const int OK[] = { 1, 2, 4, 8, 16, 32 };
+        int pick = 4;
+        for (int i = 0; i < 6; i++) if (OK[i] <= hz) pick = OK[i];
+        s_th_hz = pick;
+        if (s_th_timer) lv_timer_set_period(s_th_timer, (uint32_t)(1000 / s_th_hz));
+    }
+    if (limited) *limited = false;
+    return s_th_hz;
+}
 void sim_sensors_start(void)
 {
     s_ch_t = tsdb_channel("bmp390.temp", "Temperature", "\xc2\xb0""C", "BMP390 @ 0x77", 2);
@@ -394,5 +409,5 @@ void sim_sensors_start(void)
     s_ch_tmid = tsdb_channel("mlx90640.mid", "Centre spot", "\xc2\xb0""C", "MLX90640 @ 0x33", 1);
     lv_timer_create(sim_sense, 100, NULL);
     lv_timer_create(sim_air, 2000, NULL);
-    lv_timer_create(sim_thermal, 250, NULL);
+    s_th_timer = lv_timer_create(sim_thermal, 250, NULL);
 }
