@@ -20,3 +20,4 @@ Changes to the tab5os files:
 - `t5_usb`, `t5_camera` and `t5_battery` depend on `t5_compat` instead of `t5_power` and `t5_imu`.
 - `t5_battery/battery_hw.c` borrows the chip temperature sensor's handle from Bench OS (it can only be installed once).
 - `t5_audio/decode.c` decodes MP3 through minimp3; the player task's stack grew for it.
+- `t5_camera/camera.c` puts the ISP's red and blue gains back to 1 before each stream start. On P4 revisions before v3, esp_video folds those gains into the colour matrix and keeps the last session's values, so the camera could refuse to start (the ISP rejects matrix values past 4).

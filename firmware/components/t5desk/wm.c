@@ -17,7 +17,7 @@
 
 lv_obj_t *s_desk, *s_winlayer;
 wm_win_t *s_wins;
-static lv_obj_t *s_outline, *s_tablayer;
+static lv_obj_t *s_obar[4], *s_tablayer;   /* the drag outline: four edge bars, so a move redraws only edges */
 static lv_obj_t *s_strip, *s_strip_mods, *s_strip_rec_dot, *s_strip_handle;
 static lv_obj_t *s_alert_blocker, *s_lock_blocker, *s_lock_toast;
 static int s_cascade;
@@ -301,13 +301,28 @@ static int s_ox, s_oy, s_ow, s_oh;
 static wm_win_t *s_tap_w;
 static uint32_t s_tap_ms;
 
+/* The outline is four thin bars rather than one hollow box: LVGL redraws an object's whole
+ * bounding box when it moves, so a hollow box made every step of a drag repaint the window's
+ * full area (and everything under it) twice. Bars repaint only the strips they cross. */
+static int s_ol_x, s_ol_y, s_ol_w, s_ol_h;
+static bool s_ol_on;
 static void outline_show(int x, int y, int w, int h)
 {
-    if (lv_obj_has_flag(s_outline, LV_OBJ_FLAG_HIDDEN)) plat_sound("drag");
-    lv_obj_set_pos(s_outline, x, y);
-    lv_obj_set_size(s_outline, w, h);
-    lv_obj_remove_flag(s_outline, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(s_outline);
+    if (!s_ol_on) plat_sound("drag");
+    int t = ui_line();
+    const int r[4][4] = { { x, y, w, t }, { x, y + h - t, w, t }, { x, y, t, h }, { x + w - t, y, t, h } };
+    for (int i = 0; i < 4; i++) {
+        lv_obj_set_pos(s_obar[i], r[i][0], r[i][1]);
+        lv_obj_set_size(s_obar[i], r[i][2], r[i][3]);
+        if (!s_ol_on) { lv_obj_remove_flag(s_obar[i], LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(s_obar[i]); }
+    }
+    s_ol_x = x; s_ol_y = y; s_ol_w = w; s_ol_h = h;
+    s_ol_on = true;
+}
+static void outline_hide(void)
+{
+    for (int i = 0; i < 4; i++) lv_obj_add_flag(s_obar[i], LV_OBJ_FLAG_HIDDEN);
+    s_ol_on = false;
 }
 
 static void on_title(lv_event_t *e)
@@ -325,15 +340,15 @@ static void on_title(lv_event_t *e)
         s_grab.x = p.x - s_ox; s_grab.y = p.y - s_oy;
     } else if (c == LV_EVENT_PRESSING) {
         int dx = p.x - s_start.x, dy = p.y - s_start.y;
-        if (lv_obj_has_flag(s_outline, LV_OBJ_FLAG_HIDDEN) && dx * dx + dy * dy < PT(4) * PT(4)) return;
+        if (!s_ol_on && dx * dx + dy * dy < PT(4) * PT(4)) return;
         if (w->zoomed) return;
         int ny = LV_MAX(PT(MENU_PT), p.y - s_grab.y);
         outline_show(p.x - s_grab.x, ny, lv_obj_get_width(w->obj), lv_obj_get_height(w->obj));
     } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
-        if (!lv_obj_has_flag(s_outline, LV_OBJ_FLAG_HIDDEN)) {
-            lv_obj_add_flag(s_outline, LV_OBJ_FLAG_HIDDEN);
+        if (s_ol_on) {
+            outline_hide();
             plat_sound("drop");
-            int nx = PX2PT(lv_obj_get_x(s_outline)), ny = PX2PT(lv_obj_get_y(s_outline));
+            int nx = PX2PT(s_ol_x), ny = PX2PT(s_ol_y);
             /* dropping the title bar on the bottom edge turns it into a pop-up window */
             if (!w->popup && PX2PT(p.y) > ui_screen_h() - TAB_PT) {
                 w->x = LV_CLAMP(0, nx, ui_screen_w() - w->w);
@@ -376,11 +391,11 @@ static void on_grow(lv_event_t *e)
         int nw = LV_MAX(minw, s_ow + p.x - s_start.x), nh = LV_MAX(minh, s_oh + p.y - s_start.y);
         outline_show(s_ox, s_oy, nw, nh);
     } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
-        if (lv_obj_has_flag(s_outline, LV_OBJ_FLAG_HIDDEN)) return;
-        lv_obj_add_flag(s_outline, LV_OBJ_FLAG_HIDDEN);
+        if (!s_ol_on) return;
+        outline_hide();
         plat_sound("drop");
-        w->w = PX2PT(lv_obj_get_width(s_outline));
-        w->h = PX2PT(lv_obj_get_height(s_outline));
+        w->w = PX2PT(s_ol_w);
+        w->h = PX2PT(s_ol_h);
         win_layout(w);
     }
 }
@@ -562,6 +577,12 @@ void wm_content_size(wm_win_t *w, int *wp, int *hp)
     if (hp) *hp = PX2PT(lv_obj_get_height(w->content));
 }
 int wm_count(void) { int n = 0; for (wm_win_t *w = s_wins; w; w = w->next) if (!w->closing) n++; return n; }
+void wm_list(void (*each)(const char *app, const char *title, bool active, void *arg), void *arg)
+{
+    wm_win_t *a = wm_active();
+    for (wm_win_t *w = s_wins; w; w = w->next)
+        if (!w->closing) each(w->cfg.app_name ? w->cfg.app_name : "", w->title_s, w == a, arg);
+}
 
 void wm_set_title(wm_win_t *w, const char *t)
 {
@@ -1213,11 +1234,12 @@ static void desktop_build(void)
     s_tablayer = plain_px(s_desk, 0, 0, PT(ui_screen_w()), PT(ui_screen_h()), 0);
     lv_obj_set_style_bg_opa(s_tablayer, LV_OPA_TRANSP, 0);
     strip_build();
-    s_outline = plain_px(lv_layer_top(), 0, 0, 10, 10, 0);
-    lv_obj_set_style_bg_opa(s_outline, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_color(s_outline, lv_color_hex(C_INK), 0);
-    lv_obj_set_style_border_width(s_outline, ui_line(), 0);
-    lv_obj_add_flag(s_outline, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 4; i++) {
+        s_obar[i] = plain_px(lv_layer_top(), 0, 0, 2, 2, C_INK);
+        lv_obj_remove_flag(s_obar[i], LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(s_obar[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    s_ol_on = false;
     wm__menubar_build();
     lock_build();
 }

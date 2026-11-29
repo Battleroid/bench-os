@@ -56,6 +56,7 @@
 #include "esp_video_device.h"
 #include "esp_video_init.h"
 #include "esp_video_ioctl.h"
+#include "esp_video_isp_ioctl.h"
 #include "esp_cam_sensor.h"
 #include "esp_sccb_i2c.h"
 #include "sc202cs.h"
@@ -857,6 +858,23 @@ static void sensor_tune(void)
 /* Runs on the capture task, pinned to core 0: the CSI controller and its
  * DMA allocate interrupts on the calling core, and core 1 (the UI task's)
  * has none left. */
+/* Bench OS: on P4 revisions before v3 the ISP has no white-balance block, so esp_video multiplies
+ * the colour matrix by the red and blue gains, and it keeps the last session's gains. After a
+ * dark or tinted scene the product can pass the ISP's +-4 limit, and the next stream won't start
+ * (IO). Put both gains back to 1 before each start; auto white balance takes over from there. */
+static void isp_reset_gains(void)
+{
+    int fd = open(ESP_VIDEO_ISP1_DEVICE_NAME, O_RDWR);
+    if (fd < 0) { T5_LOGW(TAG, "isp: can't open to reset white balance"); return; }
+    struct v4l2_ext_control ctl[2] = {
+        { .id = V4L2_CID_RED_BALANCE, .value = V4L2_CID_RED_BALANCE_DEN },
+        { .id = V4L2_CID_BLUE_BALANCE, .value = V4L2_CID_BLUE_BALANCE_DEN },
+    };
+    struct v4l2_ext_controls cs = { .ctrl_class = V4L2_CID_USER_CLASS, .count = 2, .controls = ctl };
+    if (ioctl(fd, VIDIOC_S_EXT_CTRLS, &cs) != 0) T5_LOGW(TAG, "isp: white balance reset refused");
+    close(fd);
+}
+
 static t5_err_t cam_setup(t5_camera_t *c)
 {
     t5_err_t e = video_up();
@@ -880,6 +898,7 @@ static t5_err_t cam_setup(t5_camera_t *c)
         if (!c->buf[i] || ioctl(c->fd, VIDIOC_QBUF, &b) != 0) return T5_ERR_NO_MEM;
     }
     int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    isp_reset_gains();
     if (ioctl(c->fd, VIDIOC_STREAMON, &type) != 0) return T5_ERR_IO;
     sensor_tune();
     return T5_OK;

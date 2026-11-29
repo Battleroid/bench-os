@@ -65,6 +65,12 @@ static void worker(void *arg)
         if (j.op == OP_OPEN) {
             if (!s_inited) { e = t5_camera_init(); s_inited = e == T5_OK; }
             if (e == T5_OK && !s_cam) e = t5_camera_open_rgb(&s_cam);   /* MJPEG video and fast stills */
+            /* On a reopen, esp_video's colour correction sometimes carries a matrix value past the
+             * ISP's +-4 limit from the last scene and the pipeline won't start (IO); a second try works. */
+            for (int tries = 0; e == T5_ERR_IO && !s_cam && tries < 2; tries++) {
+                vTaskDelay(pdMS_TO_TICKS(250));
+                e = t5_camera_open_rgb(&s_cam);
+            }
             if (e == T5_OK) { t5_ui_async(preview_ui, NULL); reply(&j, true, ""); }
             else { snprintf(msg, sizeof msg, "The camera didn't start (%s).", t5_err_str(e)); reply(&j, false, msg); }
             continue;

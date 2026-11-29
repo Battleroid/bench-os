@@ -358,7 +358,7 @@ static void thermal_open(const char *arg)
     T.pal = LV_CLAMP(0, plat_setting_get("th_pal", PAL_IRON), PAL_N - 1);
     T.rng = LV_CLAMP(0, plat_setting_get("th_rng", RNG_AUTO), RNG_N - 1);
     T.mirror = plat_setting_get("th_mirror", 0);
-    T.flip = plat_setting_get("th_flip", 0);
+    T.flip = plat_setting_get("th_flip", 1);          /* upside down suits the backpack's mounting (Casey checked) */
     T.spot = -1;
     build_lut();
     int n = 0;

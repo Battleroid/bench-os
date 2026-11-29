@@ -42,6 +42,19 @@ static int cmd_backpack(int argc, char **argv)
     printf("BACKPACK %s\n", argv[1]);
     return 0;
 }
+/* windows: what's open (on the UI task), for checking that closing really closes */
+static void win_line(const char *app, const char *title, bool active, void *arg)
+{
+    (void)arg;
+    printf("WIN %s%s | %s\n", active ? "* " : "", app, title);
+    fflush(stdout);
+}
+static void win_ui(void *arg) { (void)arg; wm_list(win_line, NULL); printf("WINDOWS END %d\n", wm_count()); }
+static int cmd_windows(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    return t5_ui_sync(win_ui, NULL, 2000) == T5_OK ? 0 : 1;
+}
 /* meshsend TEXT: one broadcast on the primary channel, the same call as the Mesh app's Send */
 #include "t5desk/mesh.h"
 static int cmd_meshsend(int argc, char **argv)
@@ -78,7 +91,10 @@ static int cmd_stats(int argc, char **argv)
     (void)argc; (void)argv;
     t5_ui_stats_t st;
     t5_ui_get_stats(&st);
-    printf("STATS fps=%lu render_avg_us=%lu render_max_us=%lu kpx=%lu copy_us=%lu loop_max_ms=%lu "
+    plat_usage_t u;
+    plat_usage(&u);                                  /* busy % per core since the previous call */
+    printf("STATS cpu0=%d cpu1=%d ", u.cpu[0], u.cpu[1]);
+    printf("fps=%lu render_avg_us=%lu render_max_us=%lu kpx=%lu copy_us=%lu loop_max_ms=%lu "
            "int_free=%u int_min=%u psram_free=%u kbd=%d backlight=%d\n",
            (unsigned long)st.fps, (unsigned long)st.render_us_avg, (unsigned long)st.render_us_max,
            (unsigned long)st.render_kpx_avg, (unsigned long)st.copy_us_avg, (unsigned long)st.ui_loop_max_ms,
@@ -511,6 +527,7 @@ void console_start(void)
     if (esp_console_new_repl_usb_serial_jtag(&dev, &cfg, &repl) != ESP_OK) { ESP_LOGE("console", "no REPL"); return; }
     const esp_console_cmd_t cmds[] = {
         { .command = "stats", .help = "frame rate and memory", .func = cmd_stats },
+        { .command = "windows", .help = "list the open windows", .func = cmd_windows },
         { .command = "meshsend", .help = "broadcast a text on the mesh: meshsend TEXT", .func = cmd_meshsend },
         { .command = "backpack", .help = "backpack power: backpack on|off (a hot-plug test)", .func = cmd_backpack },
         { .command = "sensors", .help = "sensor health and latest readings", .func = cmd_sensors },

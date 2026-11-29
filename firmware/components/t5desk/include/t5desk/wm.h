@@ -61,6 +61,7 @@ void wm_fit_height(wm_win_t *w);            /* shrink or grow to fit the content
 void wm_toggle_collapse(wm_win_t *w);
 void wm_toggle_zoom(wm_win_t *w);
 int wm_count(void);
+void wm_list(void (*each)(const char *app, const char *title, bool active, void *arg), void *arg);   /* open windows, back to front */
 
 /* System menu (the logo): wm_set_system_menu replaces it (items copied; icons and submenus
  * such as Control Panels welcome); wm_add_system_item appends a plain item. */
