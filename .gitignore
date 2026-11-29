@@ -1,6 +1,7 @@
 # build output
 .pio/
 build/
+build-*/
 managed_components/
 sdkconfig.old
 # local

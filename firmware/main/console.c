@@ -14,6 +14,7 @@
 #include "mbedtls/base64.h"
 #include "lvgl.h"
 #include "t5_ui/t5_ui.h"
+#include "t5_ui/plane.h"
 #include "t5_display/t5_display.h"
 #include "t5kbd.h"
 #include "t5desk/wm.h"
@@ -41,6 +42,58 @@ static int cmd_backpack(int argc, char **argv)
     t5_xpin_output(T5_XP_EXT5V_EN, !strcmp(argv[1], "on"));
     printf("BACKPACK %s\n", argv[1]);
     return 0;
+}
+/* rx PATH SIZE: receive a file in binary, much faster than putb (tools/rxsend.py). The host sends
+ * blocks of RX_BLK bytes (the last one shorter), each followed by its CRC-32 (little-endian, as
+ * zlib's); the device answers "RXOK n" (n blocks kept: send the next) or "RXBAD n" (send block n
+ * again). Read straight from the USB driver, below the console's line handling. */
+#include "driver/usb_serial_jtag.h"
+#include "esp_rom_crc.h"
+#define RX_BLK 8192
+static int cmd_rx(int argc, char **argv)
+{
+    if (argc < 3) { printf("usage: rx PATH SIZE\n"); return 1; }
+    long size = atol(argv[2]);
+    char dir[200];
+    snprintf(dir, sizeof dir, "%s", argv[1]);
+    char *sl = strrchr(dir, '/');
+    if (sl && sl != dir) { *sl = 0; plat_mkdir(dir); }
+    FILE *f = fopen(argv[1], "wb");
+    if (!f || size < 0) { printf("RXFAIL cannot open %s\n", argv[1]); if (f) fclose(f); return 1; }
+    uint8_t *buf = heap_caps_malloc(RX_BLK + 4, MALLOC_CAP_SPIRAM);
+    if (!buf) { fclose(f); printf("RXFAIL no memory\n"); return 1; }
+    setvbuf(f, NULL, _IOFBF, 32768);
+    uint8_t junk[64];                                        /* the command line's leftover newline */
+    while (usb_serial_jtag_read_bytes(junk, sizeof junk, pdMS_TO_TICKS(30)) > 0) {}
+    printf("RXREADY\n");
+    fflush(stdout);
+    long got = 0;
+    int blk = 0, bad = 0;
+    while (got < size && bad < 20) {
+        int want = (int)LV_MIN((long)RX_BLK, size - got) + 4, n = 0;
+        while (n < want) {
+            int r = usb_serial_jtag_read_bytes(buf + n, (uint32_t)(want - n), pdMS_TO_TICKS(3000));
+            if (r <= 0) break;
+            n += r;
+        }
+        uint32_t crc = buf[want - 4] | buf[want - 3] << 8 | buf[want - 2] << 16 | (uint32_t)buf[want - 1] << 24;
+        if (n == want && esp_rom_crc32_le(0, buf, (uint32_t)(want - 4)) == crc && fwrite(buf, 1, (size_t)(want - 4), f) == (size_t)(want - 4)) {
+            got += want - 4;
+            blk++;
+            bad = 0;
+            printf("RXOK %d\n", blk);
+        } else {
+            bad++;
+            uint8_t junk[256];                                   /* drop the rest of a broken block */
+            while (usb_serial_jtag_read_bytes(junk, sizeof junk, pdMS_TO_TICKS(100)) > 0) {}
+            printf("RXBAD %d\n", blk);
+        }
+        fflush(stdout);
+    }
+    bool ok = fclose(f) == 0 && got == size;
+    heap_caps_free(buf);
+    printf(ok ? "RXDONE %ld\n" : "RXFAIL after %ld bytes\n", got);
+    return ok ? 0 : 1;
 }
 /* thermal [HZ]: the thermal camera's updates a second (1 .. 32) */
 static int cmd_thermal(int argc, char **argv)
@@ -101,7 +154,9 @@ static int cmd_stats(int argc, char **argv)
     t5_ui_get_stats(&st);
     plat_usage_t u;
     plat_usage(&u);                                  /* busy % per core since the previous call */
-    printf("STATS cpu0=%d cpu1=%d ", u.cpu[0], u.cpu[1]);
+    t5_ui_plane_stats_t ps;
+    t5_ui_plane_stats(&ps);
+    printf("STATS cpu0=%d cpu1=%d planes_fast=%lu planes_slow=%lu ", u.cpu[0], u.cpu[1], (unsigned long)ps.fast, (unsigned long)ps.slow);
     printf("fps=%lu render_avg_us=%lu render_max_us=%lu kpx=%lu copy_us=%lu loop_max_ms=%lu "
            "int_free=%u int_min=%u psram_free=%u kbd=%d backlight=%d\n",
            (unsigned long)st.fps, (unsigned long)st.render_us_avg, (unsigned long)st.render_us_max,
@@ -141,7 +196,7 @@ static void take_snap(void *arg)
     (void)arg;
     s_snap = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
     if (!s_snap) return;
-    blend_layer(lv_layer_top());
+    if (!lv_obj_has_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN)) blend_layer(lv_layer_top());   /* hidden while an app is full screen */
     blend_layer(lv_layer_sys());
 }
 
@@ -537,6 +592,7 @@ void console_start(void)
     const esp_console_cmd_t cmds[] = {
         { .command = "stats", .help = "frame rate and memory", .func = cmd_stats },
         { .command = "windows", .help = "list the open windows", .func = cmd_windows },
+        { .command = "rx", .help = "receive a file in binary: rx PATH SIZE (tools/rxsend.py)", .func = cmd_rx },
         { .command = "thermal", .help = "thermal camera speed: thermal [1|2|4|8|16|32]", .func = cmd_thermal },
         { .command = "meshsend", .help = "broadcast a text on the mesh: meshsend TEXT", .func = cmd_meshsend },
         { .command = "backpack", .help = "backpack power: backpack on|off (a hot-plug test)", .func = cmd_backpack },

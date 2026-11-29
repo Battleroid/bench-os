@@ -17,6 +17,7 @@
 #include "freertos/idf_additions.h"
 #include "esp_heap_caps.h"
 #include "t5desk/tsdb.h"
+#include "t5desk/plat.h"
 #include "sensors.h"
 
 static const char *TAG = "air";
@@ -219,6 +220,7 @@ static void air_task(void *arg)
     uint32_t last_scan = 0, last_scd = 0, last_ens = 0;
     for (;;) {
         uint32_t now = now_ms();
+        if (plat_exclusive_on()) { vTaskDelay(pdMS_TO_TICKS(200)); continue; }   /* a full-screen app has the Tab5 */
         if ((!s_scd || !s_ens) && now - last_scan > 3000) {
             last_scan = now;
             if (!s_scd) scd_setup();

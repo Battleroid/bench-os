@@ -377,6 +377,9 @@ uint32_t plat_thermal_frame(float *px, float *ambient)
 }
 int plat_air_validity(void) { return 0; }
 void plat_raw_keys(plat_key_fn fn, void *arg) { (void)fn; (void)arg; }   /* the sim has no hardware keyboard */
+static bool s_exclusive;
+void plat_exclusive(bool on) { s_exclusive = on; }
+bool plat_exclusive_on(void) { return s_exclusive; }
 static int s_th_hz = 4;
 static lv_timer_t *s_th_timer;
 int plat_thermal_rate(int hz, bool *limited)

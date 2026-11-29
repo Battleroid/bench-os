@@ -129,6 +129,7 @@ static void thermal_task(void *arg)
     int fails = 0, seen = 0;
     for (;;) {
         uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+        if (plat_exclusive_on()) { s_resting = true; vTaskDelay(pdMS_TO_TICKS(200)); continue; }   /* a full-screen app has the Tab5 */
         if (!s_dev) {
             if (now - last_scan > 3000) { last_scan = now; if (cam_setup()) { fails = 0; seen = 0; } }
             vTaskDelay(pdMS_TO_TICKS(100));

@@ -293,3 +293,8 @@ void plat_mkdir(const char *p)
     for (char *c = b + 1; *c; c++) if (*c == '/') { *c = 0; mkdir(b, 0775); *c = '/'; }
     mkdir(b, 0775);
 }
+
+/* a full-screen app has the Tab5 (sensors.c, air.c, thermal.c and the recorder look) */
+static volatile bool s_exclusive;
+void plat_exclusive(bool on) { s_exclusive = on; }
+bool plat_exclusive_on(void) { return s_exclusive; }

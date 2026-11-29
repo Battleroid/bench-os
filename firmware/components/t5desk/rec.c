@@ -90,6 +90,7 @@ static void wall(char *b, size_t n, time_t t)
 static void tick(lv_timer_t *t)
 {
     (void)t;
+    if (plat_exclusive_on()) return;            /* a full-screen app has the Tab5: no rows until it's done */
     uint32_t now = plat_ms();
     char b[48];
     wall(b, sizeof b, R.t0 + (time_t)((now - R.st.started_ms) / 1000));   /* start + elapsed: rows stay in step */

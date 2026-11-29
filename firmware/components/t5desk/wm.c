@@ -966,29 +966,36 @@ static void handle_draw(lv_event_t *e)
     lv_draw_rect_dsc_t d;
     lv_draw_rect_dsc_init(&d);
     d.bg_opa = LV_OPA_COVER;
-    /* the tab: square, with the corner that faces the desktop cut at 45 degrees */
-    int c = PT(6), lw = ui_line();
+    /* the tab: square, with both corners of its outer end cut at 45 degrees, as Mac OS 9's was */
+    int c = PT(5), lw = ui_line();
     d.bg_color = lv_color_hex(lv_obj_has_state(o, LV_STATE_PRESSED) ? C_PRESS_BG : 0xd6d6d6);
-    lv_area_t body = { a.x1, a.y1, a.x2 - c, a.y2 }, side = { a.x2 - c + 1, a.y1 + c, a.x2, a.y2 };
+    lv_area_t body = { a.x1, a.y1, a.x2 - c, a.y2 }, side = { a.x2 - c + 1, a.y1 + c, a.x2, a.y2 - c };
     lv_draw_rect(l, &d, &body);
     lv_draw_rect(l, &d, &side);
     lv_draw_triangle_dsc_t tr;
     lv_draw_triangle_dsc_init(&tr);
     tr.color = d.bg_color;
     tr.opa = LV_OPA_COVER;
-    tr.p[0].x = a.x2 - c; tr.p[0].y = a.y1;
+    tr.p[0].x = a.x2 - c; tr.p[0].y = a.y1;                     /* top corner */
     tr.p[1].x = a.x2 + 1; tr.p[1].y = a.y1 + c + 1;
     tr.p[2].x = a.x2 - c; tr.p[2].y = a.y1 + c + 1;
+    lv_draw_triangle(l, &tr);
+    tr.p[0].x = a.x2 - c; tr.p[0].y = a.y2 - c - 1;             /* bottom corner */
+    tr.p[1].x = a.x2 + 1; tr.p[1].y = a.y2 - c - 1;
+    tr.p[2].x = a.x2 - c; tr.p[2].y = a.y2 + 1;
     lv_draw_triangle(l, &tr);
     lv_draw_line_dsc_t ln;
     lv_draw_line_dsc_init(&ln);
     ln.color = lv_color_hex(C_INK);
     ln.width = lw;
+    int r = a.x2 - lw / 2;
     ln.p1.x = a.x1; ln.p1.y = a.y1 + lw / 2; ln.p2.x = a.x2 - c; ln.p2.y = a.y1 + lw / 2;               /* top */
     lv_draw_line(l, &ln);
-    ln.p1.x = a.x2 - c; ln.p1.y = a.y1 + lw / 2; ln.p2.x = a.x2 - lw / 2; ln.p2.y = a.y1 + c;           /* the chamfer */
+    ln.p1.x = a.x2 - c; ln.p1.y = a.y1 + lw / 2; ln.p2.x = r; ln.p2.y = a.y1 + c;                       /* top chamfer */
     lv_draw_line(l, &ln);
-    ln.p1.x = a.x2 - lw / 2; ln.p1.y = a.y1 + c; ln.p2.x = a.x2 - lw / 2; ln.p2.y = a.y2;               /* right */
+    ln.p1.x = r; ln.p1.y = a.y1 + c; ln.p2.x = r; ln.p2.y = a.y2 - c;                                    /* the end */
+    lv_draw_line(l, &ln);
+    ln.p1.x = r; ln.p1.y = a.y2 - c; ln.p2.x = a.x2 - c; ln.p2.y = a.y2;                                 /* bottom chamfer */
     lv_draw_line(l, &ln);
     for (int k = -1; k <= 1; k++) {       /* three ridges */
         int x = cx + k * 3 * t;
@@ -1238,6 +1245,34 @@ void wm_set_wallpaper(int idx)
     lv_obj_invalidate(s_desk);
     pic_apply();                                              /* a desktop picture covers the pattern */
 }
+
+/* ---- full screen: an app takes the whole screen (and the Tab5: plat_exclusive) ------------------ */
+static lv_obj_t *s_full;
+lv_obj_t *wm_fullscreen_begin(void)
+{
+    if (s_full) return s_full;
+    wm_menu_close();
+    /* on the screen itself (a video plane's fast path needs that), with the top layer (menu bar,
+     * strip) hidden over it */
+    s_full = plain_px(lv_screen_active(), 0, 0, PT(ui_screen_w()), PT(ui_screen_h()), C_INK);
+    lv_obj_add_flag(s_full, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_move_foreground(s_full);
+    lv_obj_add_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
+    if (s_desk) lv_obj_add_flag(s_desk, LV_OBJ_FLAG_HIDDEN);   /* nothing under it asks to be drawn */
+    plat_exclusive(true);
+    return s_full;
+}
+void wm_fullscreen_end(void)
+{
+    if (!s_full) return;
+    lv_obj_delete(s_full);
+    s_full = NULL;
+    lv_obj_remove_flag(lv_layer_top(), LV_OBJ_FLAG_HIDDEN);
+    if (s_desk) lv_obj_remove_flag(s_desk, LV_OBJ_FLAG_HIDDEN);
+    plat_exclusive(false);
+    lv_obj_invalidate(lv_screen_active());
+}
+bool wm_fullscreen(void) { return s_full != NULL; }
 
 /* ---- desktop picture: a picture file tiled, filling (cropped to cover) or stretched ------------ */
 #define DESK_PIC_FILE "/data/desktop-picture.txt"    /* line 1: the mode (0 tile, 1 fill, 2 stretch); line 2: the path */

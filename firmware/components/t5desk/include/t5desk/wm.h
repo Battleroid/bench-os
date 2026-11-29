@@ -65,6 +65,12 @@ int wm_count(void);
  * NULL or "" takes it away. False, with a sentence in err, if the picture can't be used. */
 bool wm_set_desktop_picture(const char *path, int mode, char *err, size_t n);
 bool wm_desktop_picture(char *path, size_t n, int *mode);     /* the current one; false: none */
+/* Full screen, for games and the like: a black screen-sized object over everything (put the app's
+ * picture in it), the desktop hidden, and the sensors and recorder paused (plat_exclusive) until
+ * wm_fullscreen_end. */
+lv_obj_t *wm_fullscreen_begin(void);
+void wm_fullscreen_end(void);
+bool wm_fullscreen(void);
 bool wm_showing(wm_win_t *w);               /* its contents are on screen: not collapsed, hidden or a closed pop-up */
 void wm_list(void (*each)(const char *app, const char *title, bool active, void *arg), void *arg);   /* open windows, back to front */
 

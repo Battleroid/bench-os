@@ -21,6 +21,7 @@ temperature_sensor_handle_t t5_shared_tsens(void) { return s_tsens; }
 #include "t5_bsp/xpin.h"
 #include "t5_pins/pins.h"
 #include "t5desk/tsdb.h"
+#include "t5desk/plat.h"
 #include "sensors.h"
 
 static const char *TAG = "sensors";
@@ -131,6 +132,7 @@ static void sensor_task(void *arg)
     int fails = 0;
     for (;;) {
         uint32_t now = now_ms();
+        if (plat_exclusive_on()) { vTaskDelay(pdMS_TO_TICKS(200)); continue; }   /* a full-screen app has the Tab5 */
         if (!s_bmp && now - last_scan > 2000) {
             last_scan = now;
             if (!bmp_setup(0x77)) bmp_setup(0x76);

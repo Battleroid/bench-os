@@ -159,6 +159,10 @@ int plat_thermal_rate(int hz, bool *limited);
 #define PLAT_MOD_ALT   0x08
 typedef void (*plat_key_fn)(uint32_t key, uint8_t mod, bool down, void *arg);
 void plat_raw_keys(plat_key_fn fn, void *arg);
+/* A full-screen app has the Tab5 to itself: while on, the sensors stop polling and the recorder
+ * stops writing rows (they carry on when it's off again). */
+void plat_exclusive(bool on);
+bool plat_exclusive_on(void);
 int plat_air_validity(void);
 int plat_i2c_scan(uint8_t *found, int max);
 bool plat_i2c_write(uint8_t addr, const uint8_t *data, size_t n);

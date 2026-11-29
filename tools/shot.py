@@ -23,7 +23,10 @@ body = txt[m.end():txt.index("SHOT END")]
 lines = [l.strip() for l in body.splitlines() if re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", l.strip() or "!")]
 per_row = -(-w * 2 // 72)
 if len(lines) != h * per_row: print(f"warning: {len(lines)} data lines, expected {h * per_row} (log output interleaved?)")
-raw = b"".join(base64.b64decode(l) for l in lines)
+def dec(l):
+    try: return base64.b64decode(l)
+    except Exception: return bytes(72)          # a line that arrived broken: a black strip
+raw = b"".join(dec(l) for l in lines)
 if len(raw) < w * h * 2:
     print(f"short: {len(raw)} of {w*h*2} bytes, padded (a few rows will be shifted)")
     raw += bytes(w * h * 2 - len(raw))
