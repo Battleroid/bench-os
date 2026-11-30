@@ -57,7 +57,8 @@ cmake -S sim -B ~/t5sim-build && cmake --build ~/t5sim-build -j8
 **Scripts:**
 - Script commands are documented at the top of `sim/sim_main.c`: wait, tap, dtap, press, move, release, drag, key, type, shot, open, launch, writefile, rm, probe, rec, scale, icons. Coordinates are screen pixels, as on the device.
 - The sim's I2C bus fakes a BMP390 (0x77), a TMP117 (0x48) and an SHT4x (0x44) in `plat_sim.c`; `sensorfile.txt` and `luasensor.txt` use them.
-- `sim/root/` is the sim's filesystem. It is gitignored, and state persists between scripts, so a script that changes saved state (for example `/data/desktop.txt`) should `rm` it at the end.
+- `sim/root/` is the sim's filesystem. It is gitignored, and state persists between scripts, so a script that changes saved state (for example `/data/desktop.txt`) should `rm` it at the end. A script that copies or moves files should work in a folder it makes with `writefile`, not by row positions in `/sd`.
+- `python sim/make_test_media.py` makes the test picture the Picture Viewer scripts open (`/sd/DCIM/Test Landscape.png`).
 
 **Regression:** run every `sim/scripts/*.txt`. Each should exit 0, and its output should contain no `[Error]`, `assert` or segfault lines. LVGL's `invalid magic` errors mean a freed image or draw buffer is still referenced.
 
