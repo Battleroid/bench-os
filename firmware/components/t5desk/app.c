@@ -28,7 +28,11 @@ void app_register(const app_t *a)
 bool app_open(const char *id, const char *arg)
 {
     for (int i = 0; i < s_n; i++)
-        if (!strcmp(s_apps[i]->id, id)) { s_apps[i]->open(arg); return true; }
+        if (!strcmp(s_apps[i]->id, id)) {
+            if (s_apps[i]->dir) native_open(s_apps[i]->dir, arg);    /* from the card */
+            else s_apps[i]->open(arg);
+            return true;
+        }
     return false;
 }
 
@@ -127,6 +131,7 @@ static wm_item_t s_app_items[24];
 static wm_menu_t s_apps_menu;
 static void build_system_menu(void)
 {
+    native_scan();
     const app_t *list[24];
     int na = apps_sorted(APP_APPLICATION, list, 24);
     for (int i = 0; i < na; i++) s_app_items[i] = (wm_item_t){ .label = list[i]->name, .fn = sys_open, .arg = (void *)list[i]->id, .icon = list[i]->icon };
@@ -199,6 +204,7 @@ static void launcher_key(wm_win_t *w, uint32_t key, uint8_t mods)
 static void launcher_open(const char *arg)
 {
     (void)arg;
+    native_scan();                                          /* a card put in since */
     if (s_launcher) { wm_focus(s_launcher); return; }
     wm_win_cfg_t c = { .title = "Applications", .x = -1, .w = 520, .h = 300, .resizable = true, .app_name = "Desktop",
                        .on_close = launcher_closed, .on_key = launcher_key };

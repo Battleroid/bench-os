@@ -11,6 +11,7 @@ typedef struct {
     void (*open)(const char *arg);
     unsigned char place;     /* APP_HIDDEN, APP_APPLICATION (the Applications submenu and window), APP_ACCESSORY (the system menu itself) */
     size_t (*mem)(void);     /* optional: memory it holds outside its windows (buffers, a game's heap), for About */
+    const char *dir;         /* a native app from the card (apps/native.c): its folder, and open is unused */
 } app_t;
 enum { APP_HIDDEN = 0, APP_APPLICATION = 1, APP_ACCESSORY = 2 };
 
@@ -47,6 +48,8 @@ void app_mesh_register(void);
 void app_media_register(void);
 void app_suite_register(void);   /* the desk accessories and small apps (apps/suite.c) */
 void app_luatools_register(void);
+void native_scan(void);          /* native apps on the card become apps (apps/native.c) */
+void native_open(const char *dir, const char *arg);
 const struct wm_menu *lua_apps_menu(void);   /* the installed Lua apps, for the system menu */
 
 /* Control Panels submenu (apps/basic.c), shown under the system menu. */

@@ -457,6 +457,14 @@ bool plat_web_start(bool files, bool metrics, char *err, size_t n)
 }
 void plat_web_stop(void) { s_web.running = false; }
 void plat_web_allow_upload(bool on) { (void)on; }
+/* native apps are RISC-V code for the Tab5: the simulator lists them but can't run them */
+bool plat_app_run(const char *elf_path, const char *arg, char *err, size_t n)
+{
+    (void)elf_path; (void)arg;
+    snprintf(err, n, "Native apps run only on the Tab5, not in the simulator.");
+    return false;
+}
+size_t plat_app_memory(const char *elf_path) { (void)elf_path; return 0; }
 /* The hotspot: up a second and a half after it's asked for, with one phone on it. Made-up name
  * and password. */
 static struct { bool on; uint32_t up_at; } s_hs;

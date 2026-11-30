@@ -346,6 +346,8 @@ static esp_err_t h_upload(httpd_req_t *r)
     const char *name = strrchr(rel, '/');
     if (rel[0] != '/' || !name || !name[1] || name[1] == '.' || strstr(rel, "/..") || strchr(rel, '\\') || strchr(rel, ':'))
         return refuse(r, "400 Bad Request", "That name can't be used.");
+    if (!strncasecmp(rel, "/apps/", 6))                            /* apps run with full access: none from the network (FAT ignores case) */
+        return refuse(r, "403 Forbidden", "Apps can't be uploaded: copy them onto the card with USB disk mode or a card reader.");
     char path[220], dir[220];
     snprintf(path, sizeof path, "/sd%s", rel);
     snprintf(dir, sizeof dir, "%.*s", (int)(strrchr(path, '/') - path), path);

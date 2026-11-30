@@ -9,6 +9,7 @@
 #include "lrt_priv.h"
 #include "t5desk/wm.h"
 #include "t5desk/tsdb.h"
+#include "t5desk/app.h"
 
 static lapp_t *s_apps;              /* UI task */
 
@@ -481,6 +482,9 @@ bool lrt_read_manifest(const char *dir, lpkg_t *p)
         else if (!strcmp(k, "icon")) snprintf(p->icon, sizeof p->icon, "%s", v);
         else if (!strcmp(k, "memory_kb")) p->mem_kb = atoi(v);
         else if (!strcmp(k, "autostart")) p->autostart = !strcmp(v, "true");
+        else if (!strcmp(k, "sdk")) p->sdk = atoi(v);
+        else if (!strcmp(k, "main") && strlen(v) > 4 && !strcmp(v + strlen(v) - 4, ".elf") && !strchr(v, '/'))
+            snprintf(p->elf, sizeof p->elf, "%s", v);     /* a native app (apps/native.c) */
     }
     free(t);
     /* a PNG icon: named in the manifest, or icon.png in the folder */
@@ -492,6 +496,7 @@ bool lrt_read_manifest(const char *dir, lpkg_t *p)
     plat_path(png, real, sizeof real);
     if (stat(real, &st) == 0) snprintf(p->icon, sizeof p->icon, "%s", png);
     else if (il > 4 && !strcmp(p->icon + il - 4, ".png")) snprintf(p->icon, sizeof p->icon, "lua");
+    if (p->elf[0] && !strcmp(p->icon, "lua")) snprintf(p->icon, sizeof p->icon, "app");
     return true;
 }
 int lrt_packages(lpkg_t *out, int max)
@@ -556,7 +561,7 @@ void lrt_autostart(void)
     static lpkg_t pk[16];
     int n = lrt_packages(pk, 16);
     for (int i = 0; i < n; i++) {
-        if (!pk[i].autostart) continue;
+        if (!pk[i].autostart || pk[i].elf[0]) continue;   /* (native apps don't start themselves) */
         char key[16];
         perm_key(pk[i].dir, key);
         uint32_t granted = (uint32_t)plat_setting_get(key, 0);
@@ -580,6 +585,7 @@ void lrt_launch(const char *dir)
         wm_alert_kind(WM_STOP, "That isn't a Lua app.", "A Lua app is a folder with manifest.toml and main.lua.", ok, 1, 0, NULL, NULL);
         return;
     }
+    if (p.elf[0]) { native_open(dir, NULL); return; }          /* a native app, not Lua */
     char key[16];
     perm_key(dir, key);
     uint32_t granted = (uint32_t)plat_setting_get(key, 0);

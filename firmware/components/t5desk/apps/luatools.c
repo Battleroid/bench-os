@@ -302,7 +302,8 @@ static wm_menu_t s_pkg_menu = { "Lua Apps", s_pkg_items, 0 };
 static void launch(void *arg) { lrt_launch(arg); }
 const wm_menu_t *lua_apps_menu(void)
 {
-    int n = lrt_packages(s_pkgs, 16);
+    int all = lrt_packages(s_pkgs, 16), n = 0;
+    for (int i = 0; i < all; i++) if (!s_pkgs[i].elf[0]) s_pkgs[n++] = s_pkgs[i];   /* native apps are under Applications */
     for (int i = 0; i < n; i++) s_pkg_items[i] = (wm_item_t){ .label = s_pkgs[i].name, .fn = launch, .arg = s_pkgs[i].dir, .icon = s_pkgs[i].icon };
     if (!n) s_pkg_items[n++] = (wm_item_t){ .label = "No Lua apps yet", .disabled = true };
     s_pkg_menu.count = n;

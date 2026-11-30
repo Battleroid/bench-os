@@ -65,6 +65,11 @@ typedef struct {
 } plat_wifi_status_t;
 typedef struct { char ssid[33]; int rssi; bool secured, saved; } plat_wifi_ap_t;
 void plat_wifi_status(plat_wifi_status_t *s);
+/* Native apps (elfapp_plat.c, t5desk/benchapp.h): run loads the ELF the first time and calls its
+ * entry with arg (or NULL); while it's loaded, the entry again. False with err when it can't (the
+ * simulator never can). memory: the PSRAM a loaded one took, 0 when it isn't loaded. */
+bool plat_app_run(const char *elf_path, const char *arg, char *err, size_t n);
+size_t plat_app_memory(const char *elf_path);
 /* The hotspot: a Wi-Fi network of the Tab5's own (WPA2), for Web Sharing with no router around.
  * It isn't a connection to the internet: PW_CONNECTED still means a joined network. */
 typedef struct { bool on, up; int clients; char ssid[33], pass[65], ip[16]; } plat_hotspot_t;

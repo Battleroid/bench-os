@@ -43,7 +43,7 @@ void lrt_stop_named(const char *name);
 const char *lrt_icon_named(const char *name);
 bool lrt_usage(int i, const char **name, const char **icon, size_t *mem, size_t *cap);   /* i-th running app (UI task) */
 
-typedef struct { char name[48], dir[160], icon[200], version[16]; uint32_t perms; int mem_kb; bool autostart; } lpkg_t;   /* icon: name or device path */
+typedef struct { char name[48], dir[160], icon[200], version[16], elf[48]; uint32_t perms; int mem_kb, sdk; bool autostart; } lpkg_t;   /* icon: name or device path; elf: a native app's file (main = "x.elf") */
 int lrt_packages(lpkg_t *out, int max);       /* /data/apps then /sd/apps */
 bool lrt_read_manifest(const char *dir, lpkg_t *out);
 void lrt_launch(const char *dir);             /* asks for permissions the first time, then starts */

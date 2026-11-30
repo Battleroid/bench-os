@@ -1,0 +1,60 @@
+# The Bench OS app SDK, past the libraries tools/gen_sdk_syms.py exports whole (t5desk, LVGL, the
+# fonts, the display plane, audio): what apps from the card may call in libc, the compiler's helpers,
+# FreeRTOS and ESP-IDF, and the host's app API. Names, separated by spaces or lines.
+# An app build fails if it needs a name that's on neither list (tools/bench_app_check.py).
+
+# the host: apps (elfapp_plat.c)
+bench_app_exit bench_app_task bench_errno
+
+# libc: memory and strings
+memcpy memmove memset memcmp memchr strlen strnlen strcpy strncpy strcat strncat strcmp strncmp
+strcasecmp strncasecmp strchr strrchr strstr strspn strcspn strpbrk strtok strtok_r strdup strndup
+strerror strcoll strxfrm
+# conversions
+atoi atol atoll atof strtol strtoul strtoll strtoull strtod strtof
+toupper tolower isalpha isdigit isspace isprint isupper islower isalnum ispunct isxdigit iscntrl isgraph
+
+# memory
+malloc calloc realloc free aligned_alloc posix_memalign
+# stdio
+printf fprintf sprintf snprintf vprintf vfprintf vsprintf vsnprintf sscanf vsscanf fscanf
+puts putchar fputc fputs fgetc fgets getc ungetc
+fopen fclose fread fwrite fseek ftell rewind fflush feof ferror clearerr remove rename setvbuf fileno
+tmpfile
+__getreent __errno stdin stdout stderr _ctype_b system
+# files and folders
+open close read write lseek stat fstat mkdir rmdir unlink opendir readdir closedir rewinddir access
+# misc
+qsort bsearch abs labs llabs div ldiv rand srand random srandom getenv exit abort
+setjmp longjmp
+time clock clock_gettime gettimeofday localtime localtime_r gmtime gmtime_r mktime strftime difftime
+usleep sleep
+__assert_func
+
+# libm
+sin cos tan asin acos atan atan2 sinh cosh tanh exp exp2 log log2 log10 pow sqrt cbrt hypot
+floor ceil round lround trunc fmod modf frexp ldexp fabs fmin fmax copysign
+sinf cosf tanf asinf acosf atanf atan2f expf logf log2f log10f powf sqrtf floorf ceilf roundf lroundf
+truncf fmodf fabsf fminf fmaxf hypotf copysignf
+
+# the compiler's helpers (libgcc isn't built for position-independent code)
+__adddf3 __subdf3 __muldf3 __divdf3 __negdf2 __eqdf2 __nedf2 __ltdf2 __ledf2 __gtdf2 __gedf2 __unorddf2
+__fixdfsi __fixunsdfsi __floatsidf __floatunsidf __extendsfdf2 __truncdfsf2 __fixdfdi __fixunsdfdi
+__floatdidf __floatundidf __fixsfdi __fixunssfdi __floatdisf __floatundisf
+__divdi3 __udivdi3 __moddi3 __umoddi3 __ashldi3 __ashrdi3 __lshrdi3 __muldi3
+__clzsi2 __ctzsi2 __clzdi2 __ctzdi2 __popcountsi2 __bswapsi2 __bswapdi2
+
+# FreeRTOS (the macros come down to these)
+xTaskCreatePinnedToCore xTaskCreatePinnedToCoreWithCaps vTaskDelete vTaskDeleteWithCaps vTaskDelay
+vTaskSuspend vTaskResume eTaskGetState xTaskGetTickCount xTaskGetCurrentTaskHandle uxTaskGetStackHighWaterMark
+vTaskPrioritySet ulTaskGenericNotifyTake xTaskGenericNotify xTaskGenericNotifyWait
+xQueueGenericCreate xQueueGenericCreateStatic xQueueCreateMutex xQueueCreateCountingSemaphore xQueueGenericSend
+xQueueGenericSendFromISR xQueueGiveFromISR xQueueReceive xQueueSemaphoreTake xQueueTakeMutexRecursive
+xQueueGiveMutexRecursive xQueuePeek uxQueueMessagesWaiting vQueueDelete xQueueGenericReset
+vPortEnterCritical vPortExitCritical vPortExitCriticalMultiCore xPortEnterCriticalTimeout
+
+# ESP-IDF
+heap_caps_malloc heap_caps_calloc heap_caps_realloc heap_caps_free heap_caps_aligned_alloc
+heap_caps_aligned_calloc heap_caps_get_free_size heap_caps_get_largest_free_block
+esp_timer_get_time esp_cache_msync esp_random esp_fill_random
+esp_log_write esp_log_writev esp_log_timestamp

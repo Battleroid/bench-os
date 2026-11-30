@@ -5,3 +5,25 @@
     WHOLE_ARCHIVE)   # the plat_* implementations are only referenced from t5desk, linked later
 # apps from the card run from an executable mapping of PSRAM (elfapp_plat.c): the loader's allocator goes through ours
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_elf_malloc" "-Wl,--wrap=esp_elf_free")
+
+# The app SDK's symbol table (tools/gen_sdk_syms.py), made after the libraries it lists are built:
+# everything they define, plus main/sdk_exports.txt. build/bench_sdk_exports.txt is what app builds
+# check their imports against.
+set(sdk_libs)
+foreach(c t5desk lvgl__lvgl t5fonts t5_ui t5_core t5_audio)
+    idf_component_get_property(lib ${c} COMPONENT_LIB)
+    list(APPEND sdk_libs $<TARGET_FILE:${lib}>)
+    list(APPEND sdk_deps ${lib})
+endforeach()
+idf_build_get_property(build_dir BUILD_DIR)
+idf_build_get_property(python PYTHON)
+set(sdk_s ${CMAKE_CURRENT_BINARY_DIR}/sdk_syms.S)
+add_custom_command(OUTPUT ${sdk_s} ${build_dir}/bench_sdk_exports.txt
+    COMMAND ${python} ${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_sdk_syms.py --nm ${CMAKE_NM} --out ${sdk_s}
+            --list ${build_dir}/bench_sdk_exports.txt --extra ${CMAKE_CURRENT_LIST_DIR}/sdk_exports.txt
+            --header ${CMAKE_CURRENT_LIST_DIR}/../components/t5desk/include/t5desk/plat.h ${sdk_libs}
+    DEPENDS ${sdk_deps} ${CMAKE_CURRENT_LIST_DIR}/sdk_exports.txt ${CMAKE_CURRENT_LIST_DIR}/../components/t5desk/include/t5desk/plat.h ${CMAKE_CURRENT_LIST_DIR}/../../tools/gen_sdk_syms.py
+    VERBATIM)
+set_source_files_properties(${sdk_s} PROPERTIES GENERATED TRUE)
+target_sources(${COMPONENT_LIB} PRIVATE ${sdk_s})
+add_custom_target(bench_sdk_exports DEPENDS ${sdk_s})     # what native app builds wait for (bench_app_elf)
