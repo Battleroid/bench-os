@@ -477,3 +477,8 @@ static bool s_disk;
 bool plat_disk_mode_start(char *err, size_t n) { (void)err; (void)n; s_disk = true; return true; }
 void plat_disk_mode_stop(void) { s_disk = false; }
 bool plat_disk_mode(void) { return s_disk; }
+
+/* Bluetooth bridge: the simulator only keeps the switch */
+static plat_ble_status_t s_ble;
+bool plat_ble_bridge(bool on, char *err, size_t n) { (void)err; (void)n; s_ble.on = s_ble.ready = on; return true; }
+void plat_ble_bridge_status(plat_ble_status_t *s) { *s = s_ble; }

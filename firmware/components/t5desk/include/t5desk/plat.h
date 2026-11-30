@@ -72,6 +72,11 @@ typedef struct { bool running, files, metrics; uint32_t requests; char ip[16]; }
 bool plat_web_start(bool files, bool metrics, char *err, size_t n);
 void plat_web_stop(void);
 void plat_web_status(plat_web_status_t *s);
+/* The Bluetooth bridge (ble_bridge.c): the Meshtastic phone app uses the node on the USB-A port
+ * through the Tab5. */
+typedef struct { bool on, ready, connected; uint32_t to_phone, from_phone, dropped; } plat_ble_status_t;
+bool plat_ble_bridge(bool on, char *err, size_t n);
+void plat_ble_bridge_status(plat_ble_status_t *s);
 /* Map downloads (maps_plat.c): USGS Topo tiles for some areas (t5desk/maptile.h) onto the card, on
  * a task of its own. False with err when not on Wi-Fi, no card, or too many tiles. */
 #include "t5desk/maptile.h"

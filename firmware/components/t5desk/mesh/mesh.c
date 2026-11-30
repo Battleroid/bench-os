@@ -33,6 +33,24 @@ static bool s_open;
 typedef struct { int channel; uint32_t to, id; char text[MESH_TEXT_MAX + 1]; } out_t;
 static out_t s_out[4];
 static int s_nout;
+/* Another client of the node (the Bluetooth bridge): every FromRadio frame goes to its tap, and its
+ * ToRadio frames queue here for the service thread, the one writer of the serial link. */
+static mesh_tap_fn s_tap;
+#define RAWQ 8
+typedef struct { uint16_t n; uint8_t b[512]; } raw_t;
+static raw_t *s_raw;                    /* RAWQ of them, PSRAM */
+static int s_raw_h, s_raw_t;
+void mesh_set_tap(mesh_tap_fn fn) { s_tap = fn; }
+bool mesh_send_raw(const uint8_t *pb, size_t n)
+{
+    if (!M || !s_raw || !n || n > sizeof s_raw[0].b) return false;
+    mesh_lock();
+    bool ok = (s_raw_h + 1) % RAWQ != s_raw_t;
+    if (ok) { s_raw[s_raw_h].n = (uint16_t)n; memcpy(s_raw[s_raw_h].b, pb, n); s_raw_h = (s_raw_h + 1) % RAWQ; }
+    mesh_unlock();
+    return ok;
+}
+bool mesh_link_open(void) { return s_open; }
 
 void mesh_lock(void) { plat_sem_take(s_mtx, -1); }
 void mesh_unlock(void) { plat_sem_give(s_mtx); }
@@ -425,9 +443,22 @@ static void service(void *arg)
         if (now - last_check > 1000) last_check = now;
         for (int i = 0; i < n; i++) {
             int len = mesh_framer_feed(fr, buf[i]);
-            if (len > 0) { mesh_lock(); handle_fromradio(fr->buf, (size_t)len); mesh_unlock(); }
+            if (len > 0) {
+                mesh_lock(); handle_fromradio(fr->buf, (size_t)len); mesh_unlock();
+                mesh_tap_fn tap = s_tap;
+                if (tap) tap(fr->buf, (size_t)len);
+            }
         }
         if (s_nout) flush_out();
+        for (;;) {                                   /* the other client's ToRadio frames */
+            raw_t r;
+            mesh_lock();
+            bool have = s_raw && s_raw_t != s_raw_h;
+            if (have) { r = s_raw[s_raw_t]; s_raw_t = (s_raw_t + 1) % RAWQ; }
+            mesh_unlock();
+            if (!have) break;
+            send_toradio(r.b, r.n);
+        }
         if (now - last_beat > HEARTBEAT_MS) {        /* ToRadio.heartbeat: keeps the serial link alive */
             uint8_t b[4];
             pb_wr_t w = pb_wr(b, sizeof b);
@@ -451,6 +482,7 @@ void mesh_start(void)
     memset(M, 0, sizeof *M);
     s_mtx = plat_sem_new();
     plat_sem_give(s_mtx);
+    s_raw = plat_realloc(NULL, sizeof *s_raw * RAWQ);
     srand(plat_ms() ^ 0x5eed);
     plat_thread(service, NULL, 8, "mesh");
 }

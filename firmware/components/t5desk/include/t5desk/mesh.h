@@ -61,6 +61,12 @@ typedef struct {
 } mesh_t;
 
 void mesh_start(void);                    /* once, at boot: the service waits for a node */
+/* A second client of the node (the Bluetooth bridge to the phone app): tap gets every FromRadio
+ * frame (the raw protobuf, on the mesh thread); mesh_send_raw queues a ToRadio frame. */
+typedef void (*mesh_tap_fn)(const uint8_t *pb, size_t n);
+void mesh_set_tap(mesh_tap_fn fn);
+bool mesh_send_raw(const uint8_t *pb, size_t n);
+bool mesh_link_open(void);         /* a node is plugged in and the serial link is up */
 void mesh_lock(void);
 void mesh_unlock(void);
 const mesh_t *mesh_get(void);             /* with mesh_lock() held */

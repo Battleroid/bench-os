@@ -219,6 +219,18 @@ static int cmd_disk(int argc, char **argv)
     return 0;
 }
 
+static int cmd_ble(int argc, char **argv)
+{
+    char err[96] = "";
+    if (argc > 1 && (!strcmp(argv[1], "on") || !strcmp(argv[1], "off")) && !plat_ble_bridge(!strcmp(argv[1], "on"), err, sizeof err))
+        printf("BLE error: %s\n", err);
+    plat_ble_status_t s;
+    plat_ble_bridge_status(&s);
+    printf("BLE %s ready=%d phone=%d to_phone=%lu from_phone=%lu dropped=%lu\n", s.on ? "on" : "off", s.ready, s.connected,
+           (unsigned long)s.to_phone, (unsigned long)s.from_phone, (unsigned long)s.dropped);
+    return 0;
+}
+
 static int cmd_frames(int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -662,6 +674,7 @@ void console_start(void)
         { .command = "web", .help = "Web Sharing: web [start|stop]", .func = cmd_web },
         { .command = "gamekey", .help = "press a key for a game: gamekey esc|enter|up|down|CHAR", .func = cmd_gamekey },
         { .command = "disk", .help = "USB disk mode: the card as a drive on the computer until it ejects it: disk [SECONDS]", .func = cmd_disk },
+        { .command = "ble", .help = "Meshtastic Bluetooth bridge: ble [on|off]", .func = cmd_ble },
         { .command = "frames", .help = "the last frames: render time and redrawn area", .func = cmd_frames },
         { .command = "windows", .help = "list the open windows", .func = cmd_windows },
         { .command = "rx", .help = "receive a file in binary: rx PATH SIZE (tools/rxsend.py)", .func = cmd_rx },

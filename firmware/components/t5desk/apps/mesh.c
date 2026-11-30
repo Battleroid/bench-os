@@ -20,8 +20,9 @@ static PSRAM_BSS struct {
     wm_win_t *w;
     lv_obj_t *status, *count, *chan, *msgs, *field, *send, *nodes, *map;
     lv_timer_t *tick;
-    wm_item_t items[2];
-    wm_menu_t menu;
+    wm_item_t items[2], phone_items[1];
+    wm_menu_t menus[2];
+    bool phone_was;
     bool dl_running;
     uint32_t ver;
     int channel, nmsgs_shown, nnodes_shown;
@@ -534,8 +535,11 @@ static void paint(void)
     mesh_lock();
     const mesh_t *m = mesh_get();
     lv_label_set_text(G.status, m->status);
-    char b[48];
-    if (m->state == MESH_READY) snprintf(b, sizeof b, "%d node%s%s%s", m->nnodes, m->nnodes == 1 ? "" : "s", m->firmware[0] ? " \xc2\xb7 firmware " : "", m->firmware);
+    char b[64];
+    plat_ble_status_t bs;
+    plat_ble_bridge_status(&bs);
+    if (m->state == MESH_READY) snprintf(b, sizeof b, "%d node%s%s%s%s", m->nnodes, m->nnodes == 1 ? "" : "s", m->firmware[0] ? " \xc2\xb7 firmware " : "",
+                                         m->firmware, bs.connected ? " \xc2\xb7 phone connected" : "");
     else b[0] = 0;
     lv_label_set_text(G.count, b);
     rebuild_channels(m);
@@ -547,6 +551,26 @@ static void paint(void)
     lv_obj_invalidate(G.map);
 }
 void mapdl_open(double lat, double lon, bool have_centre);   /* apps/mapdl.c */
+/* Mesh > Share with the Meshtastic App: the Bluetooth bridge, so the phone app can use this node */
+static void act_phone(void *arg)
+{
+    (void)arg;
+    plat_ble_status_t bs;
+    plat_ble_bridge_status(&bs);
+    char err[96];
+    bool on = !bs.on;
+    if (!plat_ble_bridge(on, err, sizeof err)) {
+        static const char *const ok[] = { "OK" };
+        wm_alert_kind(WM_STOP, "Bluetooth didn't start.", err, ok, 1, 0, NULL, NULL);
+        on = false;
+    } else if (on) {
+        static const char *const ok[] = { "OK" };
+        wm_alert_kind(WM_NOTE, "The Meshtastic app can use this node now.",
+                      "In the app, add a Bluetooth radio and pick \"Bench OS Mesh\". Bench OS stays connected to the node too.", ok, 1, 0, NULL, NULL);
+    }
+    plat_setting_set("ble_bridge", on);
+    G.phone_items[0].checked = on;
+}
 static void act_download(void *arg)
 {
     (void)arg;
@@ -571,7 +595,9 @@ static void tick(lv_timer_t *t)
     uint32_t v = mesh_version();
     static uint32_t last_min;
     uint32_t min = plat_unix_time() / 60;                  /* "5 min ago" ages */
-    if (v != G.ver || min != last_min) { G.ver = v; last_min = min; paint(); }
+    plat_ble_status_t bs;
+    plat_ble_bridge_status(&bs);
+    if (v != G.ver || min != last_min || bs.connected != G.phone_was) { G.ver = v; last_min = min; G.phone_was = bs.connected; paint(); }
     if (MP.nwant) tiles_service();
 }
 static void closed(wm_win_t *w) { (void)w; if (G.tick) lv_timer_delete(G.tick); tiles_free(); memset(&G, 0, sizeof G); }
@@ -582,9 +608,13 @@ static void mesh_open(const char *arg)
     if (G.w) { wm_focus(G.w); return; }
     mesh_start();
     G.items[0] = (wm_item_t){ .label = "Download Maps...", .fn = act_download };
-    G.menu = (wm_menu_t){ "Map", G.items, 1 };
+    plat_ble_status_t bs;
+    plat_ble_bridge_status(&bs);
+    G.phone_items[0] = (wm_item_t){ .label = "Share with the Meshtastic App", .fn = act_phone, .checked = bs.on };
+    G.menus[0] = (wm_menu_t){ "Mesh", G.phone_items, 1 };
+    G.menus[1] = (wm_menu_t){ "Map", G.items, 1 };
     wm_win_cfg_t c = { .title = "Mesh", .x = -1, .w = 600, .h = 380, .resizable = true, .app_name = "Mesh", .on_close = closed,
-                       .menus = &G.menu, .menu_count = 1 };
+                       .menus = G.menus, .menu_count = 2 };
     G.w = wm_window(&c);
     lv_obj_t *col = lv_obj_create(wm_content(G.w));
     lv_obj_remove_style_all(col);
@@ -629,4 +659,20 @@ static void mesh_open(const char *arg)
     G.tick = lv_timer_create(tick, 120, NULL);
 }
 static const app_t MESH = { "mesh", "Mesh", "mesh", mesh_open, true };
-void app_mesh_register(void) { app_register(&MESH); }
+/* the bridge, if it was on, comes back once the C6 (which has the radio) is up */
+static void ble_boot(lv_timer_t *t)
+{
+    static int tries;
+    plat_wifi_status_t ws;
+    plat_wifi_status(&ws);
+    char err[96];
+    if (ws.state != PW_OFF && ws.state != PW_STARTING) { plat_ble_bridge(true, err, sizeof err); lv_timer_delete(t); }
+    else if (++tries > 60) lv_timer_delete(t);
+}
+void app_mesh_register(void)
+{
+    app_register(&MESH);
+    static bool once;
+    if (!once && plat_setting_get("ble_bridge", 0)) lv_timer_create(ble_boot, 2000, NULL);
+    once = true;
+}
