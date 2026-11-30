@@ -3,12 +3,12 @@ wait 1800
 open mesh
 wait 600
 shot g01-mesh
-tap 453 198
+tap 453 234
 wait 800
-tap 100 18
+tap 200 18
 wait 300
 shot g02-menu
-tap 160 62
+tap 260 62
 wait 600
 shot g03-around
 tap 150 225

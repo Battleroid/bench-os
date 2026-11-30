@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include "t5desk/app.h"
 #include "t5desk/mesh.h"
+#include "t5desk/picio.h"
 #include "t5desk/plat.h"
 #include "t5desk/theme.h"
 #include "t5desk/widgets.h"
@@ -18,7 +19,7 @@
 
 static PSRAM_BSS struct {
     wm_win_t *w;
-    lv_obj_t *status, *count, *chan, *msgs, *field, *send, *nodes, *map;
+    lv_obj_t *status, *count, *gps, *chan, *msgs, *field, *send, *nodes, *map;
     lv_timer_t *tick;
     wm_item_t items[2], phone_items[1];
     wm_menu_t menus[2];
@@ -255,41 +256,20 @@ static tile_t *tile_find(int z, int x, int y)
     return NULL;
 }
 /* one PNG tile -> an RGB565 draw buffer */
+/* One tile -> an RGB565 draw buffer. By its first bytes, not its name: USGS sends JPEG, though the
+ * usual layout names every tile .png. */
 static lv_draw_buf_t *tile_load(int z, int x, int y)
 {
-#if LV_USE_LODEPNG
-    char p[96], real[220];
+    char p[96], err[64];
     snprintf(p, sizeof p, MAP_STYLE "/%d/%d/%d.png", z, x, y);
-    plat_path(p, real, sizeof real);
-    FILE *f = fopen(real, "rb");
-    if (!f) return NULL;
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (n <= 0 || n > 512 * 1024) { fclose(f); return NULL; }
-    unsigned char *png = lv_malloc((size_t)n);
-    bool ok = png && fread(png, 1, (size_t)n, f) == (size_t)n;
-    fclose(f);
-    unsigned char *out = NULL;
-    unsigned w = 0, h = 0;
-    unsigned err = ok ? lodepng_decode32(&out, &w, &h, png, (size_t)n) : 1;   /* LVGL's lodepng: an lv_draw_buf_t of RGBA */
-    lv_free(png);
-    lv_draw_buf_t *dec = (lv_draw_buf_t *)out;
-    if (err || !dec || w != TILE || h != TILE) { if (dec) lv_draw_buf_destroy(dec); return NULL; }
-    lv_draw_buf_t *b = lv_draw_buf_create(TILE, TILE, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
-    if (b) {
-        for (int yy = 0; yy < TILE; yy++) {
-            const uint8_t *s = dec->data + yy * dec->header.stride;
-            uint16_t *d = (uint16_t *)(b->data + yy * b->header.stride);
-            for (int xx = 0; xx < TILE; xx++, s += 4) d[xx] = (uint16_t)(((s[0] & 0xf8) << 8) | ((s[1] & 0xfc) << 3) | (s[2] >> 3));
-        }
-    }
-    lv_draw_buf_destroy(dec);
+    uint16_t *rgb = NULL;
+    int w = 0, h = 0;
+    if (!picio_decode(p, &rgb, &w, &h, err, sizeof err)) return NULL;
+    lv_draw_buf_t *b = NULL;
+    if (w == TILE && h == TILE) b = lv_draw_buf_create(TILE, TILE, LV_COLOR_FORMAT_RGB565, LV_STRIDE_AUTO);
+    if (b) for (int yy = 0; yy < TILE; yy++) memcpy(b->data + yy * b->header.stride, rgb + (size_t)yy * TILE, TILE * 2);
+    free(rgb);
     return b;
-#else
-    (void)z; (void)x; (void)y;
-    return NULL;
-#endif
 }
 static void tiles_service(void)            /* from the window's timer: decode a couple of wanted tiles */
 {
@@ -359,7 +339,21 @@ static void map_zoom(int dz)
 }
 static void on_zin(lv_event_t *e) { (void)e; map_zoom(1); }
 static void on_zout(lv_event_t *e) { (void)e; map_zoom(-1); }
-static void on_home(lv_event_t *e) { (void)e; mesh_lock(); map_place(mesh_get()); mesh_unlock(); lv_obj_invalidate(G.map); }
+/* Center: back to this node (at this zoom), or to all the nodes while it has no position yet */
+static void on_home(lv_event_t *e)
+{
+    (void)e;
+    mesh_lock();
+    const mesh_t *m = mesh_get();
+    const mesh_node_t *me = mesh_node(m, m->my_num);
+    if (me && me->has_pos) {
+        if (MP.z <= 0) MP.z = MP.zmax ? MP.zmax : 13;
+        ll_to_px(me->lat_i, me->lon_i, MP.z, &MP.cx, &MP.cy);
+        MP.placed = true;
+    } else map_place(m);
+    mesh_unlock();
+    lv_obj_invalidate(G.map);
+}
 static void map_input(lv_event_t *e)
 {
     lv_event_code_t c = lv_event_get_code(e);
@@ -530,6 +524,29 @@ static void map_build(lv_obj_t *pane)
 }
 
 /* ---- the window --------------------------------------------------------------------------------------- */
+/* "GPS: 3D fix, 9 satellites · 39.74120° N, 104.99010° W · 2 min ago", or where else the position came from */
+static void gps_text(const mesh_t *m, char *b, size_t n)
+{
+    const mesh_node_t *me = m->state == MESH_READY ? mesh_node(m, m->my_num) : NULL;
+    if (!me) { b[0] = 0; return; }
+    if (!me->has_pos) { snprintf(b, n, "GPS: no fix yet (outdoors, a GPS takes a few minutes; or the phone can share its position)"); return; }
+    uint32_t now = plat_unix_time(), age = now > me->pos_time ? now - me->pos_time : 0;
+    char where[64], when[24], how[48];
+    double la = me->lat_i * 1e-7, lo = me->lon_i * 1e-7;
+    snprintf(where, sizeof where, "%.5f\xc2\xb0 %c, %.5f\xc2\xb0 %c", la < 0 ? -la : la, la < 0 ? 'S' : 'N', lo < 0 ? -lo : lo, lo < 0 ? 'W' : 'E');
+    if (age < 90) snprintf(when, sizeof when, "just now");
+    else if (age < 5400) snprintf(when, sizeof when, "%lu min ago", (unsigned long)(age / 60));
+    else snprintf(when, sizeof when, "%lu h ago", (unsigned long)(age / 3600));
+    if (me->loc_source == 3) snprintf(how, sizeof how, "Position from the phone");
+    else if (me->loc_source == 1) snprintf(how, sizeof how, "Position set by hand");
+    else if (age > 1800) snprintf(how, sizeof how, "GPS: no recent fix, last");
+    else {
+        const char *fix = me->fix_type >= 3 ? "3D fix" : me->fix_type == 2 ? "2D fix" : "fix";
+        if (me->sats > 0) snprintf(how, sizeof how, "GPS: %s, %d satellite%s", fix, me->sats, me->sats == 1 ? "" : "s");
+        else snprintf(how, sizeof how, "GPS: %s", fix);
+    }
+    snprintf(b, n, "%s \xc2\xb7 %s \xc2\xb7 %s", how, where, when);
+}
 static void paint(void)
 {
     mesh_lock();
@@ -542,6 +559,10 @@ static void paint(void)
                                          m->firmware, bs.connected ? " \xc2\xb7 phone connected" : "");
     else b[0] = 0;
     lv_label_set_text(G.count, b);
+    char g[200];
+    gps_text(m, g, sizeof g);
+    lv_label_set_text(G.gps, g);
+    if (g[0]) lv_obj_remove_flag(G.gps, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(G.gps, LV_OBJ_FLAG_HIDDEN);
     rebuild_channels(m);
     paint_msgs(m);
     paint_nodes(m);
@@ -626,6 +647,9 @@ static void mesh_open(const char *arg)
     G.status = ui_label(top, "", T5F_UI, C_INK);
     lv_obj_set_flex_grow(G.status, 1);
     G.count = ui_label(top, "", T5F_META, C_INK2);
+    G.gps = ui_label(col, "", T5F_META, C_INK2);          /* this node's GPS: fix, satellites, where */
+    lv_obj_set_width(G.gps, LV_PCT(100));
+    lv_label_set_long_mode(G.gps, LV_LABEL_LONG_MODE_DOTS);
     static const char *const TABS[] = { "Messages", "Nodes", "Map" };
     lv_obj_t *pane[3];
     ui_tabs(col, TABS, 3, 0, pane);

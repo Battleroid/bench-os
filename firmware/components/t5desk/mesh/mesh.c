@@ -148,18 +148,32 @@ static void parse_user(pb_rd_t r, mesh_node_t *n)
         else pb_skip(&r, wt);
     }
 }
+/* Position: latitude_i 1, longitude_i 2 (sfixed32), altitude 3, time 4 (fixed32), location_source 5,
+ * fix_quality 17, fix_type 18, sats_in_view 19 */
 static void parse_position(pb_rd_t r, mesh_node_t *n)
 {
     uint32_t f; int wt;
     bool lat = false, lon = false;
     int32_t la = 0, lo = 0;
+    uint32_t t = 0;
+    int sats = -1, fix = -1, src = -1;
     while (pb_next(&r, &f, &wt)) {
         if (f == 1 && wt == PB_FIX32) { la = (int32_t)pb_fix32(&r); lat = true; }
         else if (f == 2 && wt == PB_FIX32) { lo = (int32_t)pb_fix32(&r); lon = true; }
         else if (f == 3 && wt == PB_VARINT) n->alt = (int32_t)pb_varint(&r);
+        else if (f == 4 && wt == PB_FIX32) t = pb_fix32(&r);
+        else if (f == 5 && wt == PB_VARINT) src = (int)pb_varint(&r);
+        else if (f == 18 && wt == PB_VARINT) fix = (int)pb_varint(&r);
+        else if (f == 19 && wt == PB_VARINT) sats = (int)pb_varint(&r);
         else pb_skip(&r, wt);
     }
-    if (lat && lon && (la || lo)) { n->lat_i = la; n->lon_i = lo; n->has_pos = true; }
+    if (lat && lon && (la || lo)) {
+        n->lat_i = la; n->lon_i = lo; n->has_pos = true;
+        n->pos_time = t ? t : plat_unix_time();
+        if (sats >= 0) n->sats = sats;
+        if (fix >= 0) n->fix_type = fix;
+        if (src >= 0) n->loc_source = src;
+    }
 }
 static void parse_devmetrics(pb_rd_t r, mesh_node_t *n)
 {
@@ -390,7 +404,7 @@ static void phone_toradio(const uint8_t *pb, size_t n)
             changed();
         } else if (port == PORT_POSITION && M->my_num) {
             mesh_node_t *me = node_get(M->my_num, true);
-            if (me) { parse_position(pb_rd(pay, paylen), me); changed(); }
+            if (me) { me->loc_source = 3; me->sats = 0; me->fix_type = 0; parse_position(pb_rd(pay, paylen), me); changed(); }   /* the phone's */
         }
     }
 }

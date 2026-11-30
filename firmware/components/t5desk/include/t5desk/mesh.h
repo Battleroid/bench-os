@@ -29,6 +29,9 @@ typedef struct {
     bool has_pos;
     int32_t lat_i, lon_i;          /* degrees x 1e7 */
     int32_t alt;                   /* m */
+    uint32_t pos_time;             /* Unix time of the last position (its own time, else when it came) */
+    int sats, fix_type;            /* GPS: satellites in view, fix (2 2D, 3 3D; 0 unknown) */
+    int loc_source;                /* 1 set by hand, 2 its own GPS, 3 an outside source (a phone) */
     bool has_dev;                  /* device metrics */
     int battery;                   /* 0..100, 101 = on external power, -1 unknown */
     float voltage, chan_util, air_util;
