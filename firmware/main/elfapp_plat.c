@@ -159,7 +159,8 @@ bool plat_app_run(const char *path, const char *arg, char *err, size_t n)
     }
     a->used = true;
     a->psram = ps0 - heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-    ESP_LOGI(TAG, "%s loaded: %u KB of PSRAM, %lld ms", path, (unsigned)(a->psram / 1024), (long long)(esp_timer_get_time() - t0) / 1000);
+    ESP_LOGI(TAG, "%s loaded at 0x%08x: %u KB of PSRAM, %lld ms", path, (unsigned)esp_elf_runtime_base(&a->elf),
+             (unsigned)(a->psram / 1024), (long long)(esp_timer_get_time() - t0) / 1000);   /* the base: crash address minus it = its place in NAME.elf.debug */
     argv[0] = a->path;
     esp_elf_request(&a->elf, 0, arg ? 2 : 1, argv);
     return true;

@@ -239,6 +239,8 @@ end, true)
 
 ### A native app, on the card (no reflash)
 
+**The full guide is [docs/native-apps.md](docs/native-apps.md)**: an app's life, the rules, the SDK, building, installing and debugging. In short:
+
 Apps that need native speed, or a license of their own, are C code compiled for the Tab5 and dropped on the microSD card. **[bench-os-apps](https://github.com/Battleroid/bench-os-apps)** has two: Doom (doomgeneric, GPL-2.0) and Hello, the template.
 
 **Installing one:** copy its folder (an `.elf` file and `manifest.toml`) into the card's `apps` folder, as `/sd/apps/NAME/`. Use USB disk mode or a card reader: Web Sharing refuses uploads there. The app appears in Applications. The first time it opens, Bench OS asks whether you trust it, because a native app runs with full access, unlike a Lua app.

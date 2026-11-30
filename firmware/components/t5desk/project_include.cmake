@@ -30,6 +30,7 @@ function(bench_app_elf)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${out_dir}
         COMMAND ${python} ${tools}/bench_app_link.py --cc ${CMAKE_C_COMPILER} --cflags ${build_dir}/toolchain/cflags
                 --out ${elf} $<TARGET_FILE:${COMPONENT_LIB}>
+        COMMAND ${CMAKE_COMMAND} -E copy ${elf} ${elf}.debug       # unstripped, for addr2line (not for the card)
         COMMAND ${CMAKE_STRIP} --strip-unneeded --remove-section=.comment --remove-section=.riscv.attributes ${elf}
         COMMAND ${python} ${tools}/bench_app_check.py --nm ${CMAKE_NM} --exports ${build_dir}/bench_sdk_exports.txt ${elf}
         DEPENDS ${COMPONENT_LIB} ${tools}/bench_app_check.py ${tools}/bench_app_link.py
