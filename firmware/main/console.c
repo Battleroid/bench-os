@@ -222,6 +222,8 @@ static int cmd_disk(int argc, char **argv)
 static int cmd_ble(int argc, char **argv)
 {
     char err[96] = "";
+    void ble_bridge_trace(bool on);
+    if (argc > 1 && !strcmp(argv[1], "trace")) ble_bridge_trace(argc < 3 || strcmp(argv[2], "off"));
     if (argc > 1 && (!strcmp(argv[1], "on") || !strcmp(argv[1], "off")) && !plat_ble_bridge(!strcmp(argv[1], "on"), err, sizeof err))
         printf("BLE error: %s\n", err);
     plat_ble_status_t s;

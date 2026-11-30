@@ -21,6 +21,9 @@
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 #include "t5desk/mesh.h"
+#include "t5desk/wm.h"
+#include "t5_ui/t5_ui.h"
+#include "esp_random.h"
 #include "t5desk/plat.h"
 
 static const char *TAG = "ble";
@@ -45,8 +48,51 @@ static uint8_t s_addr_type;
 static volatile bool s_on, s_started, s_synced;
 static volatile uint32_t s_to_phone, s_from_phone, s_dropped;
 
+void ble_store_config_init(void);       /* NimBLE's key store (bonds kept in NVS) */
+
+/* Pairing, as a Meshtastic radio with a screen does it: the phone asks, the Tab5 shows a code and
+ * the phone's owner types it in. */
+static void show_code(void *arg)
+{
+    static char msg[96];
+    snprintf(msg, sizeof msg, "Type %06lu on the phone to pair it. The code is new each time.", (unsigned long)(uintptr_t)arg);
+    static const char *const ok[] = { "OK" };
+    wm_alert_kind(WM_NOTE, "A phone wants to pair.", msg, ok, 1, 0, NULL, NULL);
+    plat_sound("message");
+}
+
+static volatile bool s_trace;
+void ble_bridge_trace(bool on) { s_trace = on; }
+/* the top-level field of a frame, and its varint value when it is one (want_config_id and such) */
+static void trace(const char *dir, const uint8_t *pb, size_t n)
+{
+    if (!s_trace || !n) return;
+    unsigned field = pb[0] >> 3, wt = pb[0] & 7;
+    uint32_t v = 0;
+    if (wt == 0) for (size_t i = 1, sh = 0; i < n && i < 6; i++, sh += 7) { v |= (uint32_t)(pb[i] & 0x7f) << sh; if (!(pb[i] & 0x80)) break; }
+    ESP_LOGI(TAG, "%s field %u%s%lu, %u bytes", dir, field, wt == 0 ? " = " : " len ", (unsigned long)(wt == 0 ? v : 0), (unsigned)n);
+}
+/* The app asks in two steps (want_config_id 69420: settings, then 69421: the node list); a node
+ * whose firmware predates that answers both with everything, and the app stalls on settings arriving
+ * in the node-list step. So while the phone waits for its node list, settings are held back. */
+#define NONCE_NODES 69421u
+static volatile bool s_nodes_only;
+static bool first_varint(const uint8_t *pb, size_t n, unsigned want_field, uint32_t *v)
+{
+    if (!n || (pb[0] >> 3) != want_field || (pb[0] & 7) != 0) return false;
+    *v = 0;
+    for (size_t i = 1, sh = 0; i < n && i < 6; i++, sh += 7) { *v |= (uint32_t)(pb[i] & 0x7f) << sh; if (!(pb[i] & 0x80)) return true; }
+    return false;
+}
 static void tap(const uint8_t *pb, size_t n)
 {
+    trace("node>", pb, n);
+    if (n && s_nodes_only) {
+        unsigned f = pb[0] >> 3;          /* FromRadio: my_info 3, config 5, module config 9, channel 10, metadata 13 */
+        uint32_t id;
+        if (f == 3 || f == 5 || f == 9 || f == 10 || f == 13) return;
+        if (first_varint(pb, n, 7, &id) && id == NONCE_NODES) s_nodes_only = false;   /* config_complete_id: done */
+    }
     if (s_conn == BLE_HS_CONN_HANDLE_NONE || n > FRAME_MAX) return;
     xSemaphoreTake(s_mx, portMAX_DELAY);
     if ((s_qh + 1) % QLEN == s_qt) { s_qt = (s_qt + 1) % QLEN; s_dropped++; }   /* full: the oldest goes */
@@ -68,6 +114,9 @@ static int access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctx
         uint16_t n = 0;
         if (OS_MBUF_PKTLEN(ctxt->om) > sizeof b) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
         if (ble_hs_mbuf_to_flat(ctxt->om, b, sizeof b, &n) != 0) return BLE_ATT_ERR_UNLIKELY;
+        trace("phone>", b, n);
+        uint32_t nonce;
+        if (first_varint(b, n, 3, &nonce)) s_nodes_only = nonce == NONCE_NODES;      /* ToRadio.want_config_id */
         if (n && mesh_send_raw(b, n)) s_from_phone++;
         return 0;
     }
@@ -136,6 +185,7 @@ static int gap_event(struct ble_gap_event *e, void *arg)
             s_qh = s_qt = 0;                     /* a new phone: it asks for the node's config itself */
             s_cur.n = 0;
             xSemaphoreGive(s_mx);
+            s_nodes_only = false;
             s_conn = e->connect.conn_handle;
             ESP_LOGI(TAG, "a phone connected");
         } else advertise();
@@ -148,6 +198,21 @@ static int gap_event(struct ble_gap_event *e, void *arg)
     case BLE_GAP_EVENT_ADV_COMPLETE:
         advertise();
         return 0;
+    case BLE_GAP_EVENT_PASSKEY_ACTION:
+        if (e->passkey.params.action == BLE_SM_IOACT_DISP) {
+            struct ble_sm_io io = { .action = BLE_SM_IOACT_DISP, .passkey = 100000 + esp_random() % 900000 };
+            ble_sm_inject_io(e->passkey.conn_handle, &io);
+            t5_ui_async(show_code, (void *)(uintptr_t)io.passkey);
+        }
+        return 0;
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        ESP_LOGI(TAG, "pairing %s (%d)", e->enc_change.status == 0 ? "done" : "failed", e->enc_change.status);
+        return 0;
+    case BLE_GAP_EVENT_REPEAT_PAIRING: {           /* a phone paired before, pairing again: forget the old keys */
+        struct ble_gap_conn_desc d;
+        if (ble_gap_conn_find(e->repeat_pairing.conn_handle, &d) == 0) ble_store_util_delete_peer(&d.peer_id_addr);
+        return BLE_GAP_REPEAT_PAIRING_RETRY;
+    }
     case BLE_GAP_EVENT_MTU:
         ESP_LOGI(TAG, "MTU %d", e->mtu.value);
         return 0;
@@ -193,9 +258,17 @@ bool plat_ble_bridge(bool on, char *err, size_t n)
     if (e != ESP_OK) { snprintf(err, n, "Bluetooth didn't start (%s).", esp_err_to_name(e)); s_on = false; return false; }
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.reset_cb = on_reset;
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_DISPLAY_ONLY;     /* the Tab5 shows the code */
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_mitm = 1;
+    ble_hs_cfg.sm_sc = 0;                       /* legacy passkey pairing: Secure Connections failed its DHKey check here (IDF 6.1) */
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_svc_gap_init();
     ble_svc_gatt_init();
     ble_svc_gap_device_name_set("Bench OS Mesh");
+    ble_store_config_init();
     if (ble_gatts_count_cfg(SVCS) || ble_gatts_add_svcs(SVCS)) { snprintf(err, n, "The Meshtastic service didn't register."); s_on = false; return false; }
     mesh_set_tap(tap);
     nimble_port_freertos_init(host_task);
