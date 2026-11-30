@@ -165,6 +165,7 @@ bool plat_app_run(const char *path, const char *arg, char *err, size_t n)
     return true;
 }
 size_t plat_app_memory(const char *path) { app_slot_t *a = find(path); return a ? a->psram : 0; }
+int elfapp_loaded(void) { int n = 0; for (int i = 0; i < APPS; i++) n += s_app[i].used; return n; }   /* Card Setup: none while it erases the card */
 
 void bench_app_exit(const char *self)
 {

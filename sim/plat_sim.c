@@ -457,6 +457,27 @@ bool plat_web_start(bool files, bool metrics, char *err, size_t n)
 }
 void plat_web_stop(void) { s_web.running = false; }
 void plat_web_allow_upload(bool on) { (void)on; }
+/* the microSD card: a made-up 32 GB one. Formatting only waits a moment: it never erases sim/root. */
+void plat_card_info(plat_card_t *c)
+{
+    memset(c, 0, sizeof *c);
+    c->state = PLAT_CARD_OK;
+    snprintf(c->product, sizeof c->product, "SD32G");
+    c->capacity_mb = 30436;
+    c->total = (uint64_t)30420 << 20;
+    c->free = (uint64_t)27310 << 20;
+    c->khz = 40000;
+    c->bus_width = 4;
+    c->cluster = 32768;
+    snprintf(c->fs, sizeof c->fs, "FAT32");
+}
+bool plat_card_format(char *err, size_t n)
+{
+    (void)err; (void)n;
+    uint32_t t0 = sim_ms();
+    while (sim_ms() - t0 < 2500) usleep(2000);          /* 2.5 s of the script's time */
+    return true;
+}
 /* native apps are RISC-V code for the Tab5: the simulator lists them but can't run them */
 bool plat_app_run(const char *elf_path, const char *arg, char *err, size_t n)
 {

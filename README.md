@@ -33,6 +33,8 @@ It's built on ESP-IDF 6.1 and LVGL 9.6, and every icon, sound and pattern is dra
 - On the Tab5: the IMU, battery and microphone.
 - On an I2C backpack: BMP390, SCD30 (CO₂), ENS161 (air quality) and MLX90640 (thermal camera). These four are only an example. Any mix of sensors that works on the Tab5's I2C bus will do, and [Adding sensors](#adding-sensors) shows how to bring in your own.
 
+Temperatures show in Celsius or Fahrenheit (Control Panels > Date, Time & Units), everywhere at once: charts, the Data Logger and its logs, alerts, Web Sharing and the thermal camera.
+
 Every reading goes into a time-series store that feeds:
 - dashboards (line, bar, gauge and stat charts);
 - the Data Logger (CSV files, thresholds that sound an alert and mark the chart);
@@ -46,6 +48,7 @@ Every reading goes into a time-series store that feeds:
 **Files and sharing**
 - **Files** browses the internal storage, the microSD card and USB drives.
 - **USB disk mode** turns the card into a drive on the computer at the USB-C port.
+- **Card Setup** shows the card (size, format, how full, speed) and initializes it: it erases a used card, or one the Tab5 can't read (new, exFAT or NTFS), and sets it up as FAT32. It asks first, and refuses while something is using the card.
 - **Web Sharing** serves the Tab5 to a browser over Wi-Fi:
   - **Home:** the device's status (battery, memory, storage, network).
   - **Readings:** live values, and charts of the ones you tick (10 minutes to 24 hours) with a shared tooltip.

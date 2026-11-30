@@ -10,6 +10,7 @@
 #include "t5desk/rec.h"
 #include "t5desk/sensorfile.h"
 #include "t5desk/plat.h"
+#include "t5desk/tsdb.h"
 #include "t5desk/theme.h"
 #include "t5desk/wm.h"
 #include "src/misc/lv_text_private.h"   /* lv_text_get_width, for tile names */
@@ -404,6 +405,7 @@ void desk_start(void)
     app_suite_register();
     app_luatools_register();
     bench_apps_register();
+    tsdb_set_fahrenheit(plat_setting_get("temp_f", 0));     /* before anything shows a temperature */
     alerts_init();
     static bool icons_done;
     if (!icons_done) {

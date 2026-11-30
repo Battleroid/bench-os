@@ -42,6 +42,20 @@ bool plat_disk_mode_start(char *err, size_t n);
 void plat_disk_mode_stop(void);
 bool plat_disk_mode(void);
 bool plat_volume_space(const char *path, uint64_t *total, uint64_t *free_bytes);
+/* The microSD card, for Card Setup (apps/cardsetup.c). */
+enum { PLAT_CARD_NONE, PLAT_CARD_OK, PLAT_CARD_UNREADABLE, PLAT_CARD_USB, PLAT_CARD_EJECTED };
+typedef struct {
+    int state;                 /* PLAT_CARD_*: UNREADABLE is a card that answers but won't mount (new, exFAT, NTFS) */
+    char product[8];           /* the card's own name for itself, "SD64G" */
+    uint64_t total, free;      /* bytes, when it's mounted */
+    uint32_t capacity_mb, khz, cluster;
+    int bus_width;
+    char fs[8];                /* "FAT32" */
+} plat_card_t;
+void plat_card_info(plat_card_t *c);
+/* Erases the card as FAT32 (any card that answers, readable or not). Blocks for seconds to a
+ * minute: from a thread. False with err when it can't (something is using the card). */
+bool plat_card_format(char *err, size_t n);
 void plat_restart(void);
 /* Memory and processor use for About This Computer. cpu[] is each core's busy percentage since
  * the previous call (UI task). */

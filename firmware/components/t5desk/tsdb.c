@@ -25,6 +25,18 @@ typedef struct {
 static PSRAM_BSS chan_t s_ch[TSDB_MAX_CH];
 static int s_n;
 
+/* Temperatures are kept in Celsius and shown in the unit chosen in Control Panels: readers get
+ * values and the unit converted, writers always push Celsius. */
+static volatile bool s_f;
+#define DEG_C "\xc2\xb0""C"
+static bool is_c(const chan_t *c) { return !strcmp(c->info.unit, DEG_C); }
+static float show(const chan_t *c, float v) { return s_f && is_c(c) ? v * 9.f / 5.f + 32.f : v; }
+void tsdb_set_fahrenheit(bool on) { s_f = on; }
+bool tsdb_fahrenheit(void) { return s_f; }
+bool tsdb_is_temp(int ch) { return ch >= 0 && ch < s_n && is_c(&s_ch[ch]); }
+float tsdb_temp(float c) { return s_f ? c * 9.f / 5.f + 32.f : c; }
+const char *tsdb_temp_unit(void) { return s_f ? "\xc2\xb0""F" : DEG_C; }
+
 static bool ring_init(ring_t *r, int n, uint32_t span)
 {
     r->b = calloc(n, sizeof *r->b);
@@ -88,6 +100,7 @@ bool tsdb_info(int ch, tsdb_info_t *out)
     plat_lock();
     *out = s_ch[ch].info;
     plat_unlock();
+    if (s_f && !strcmp(out->unit, DEG_C)) strcpy(out->unit, "\xc2\xb0""F");
     return true;
 }
 
@@ -110,7 +123,7 @@ bool tsdb_last(int ch, float *v, uint32_t *t)
     plat_lock();
     raw_t r = s_ch[ch].raw[(s_ch[ch].raw_head + RAW_N - 1) % RAW_N];
     plat_unlock();
-    if (v) *v = r.v;
+    if (v) *v = show(&s_ch[ch], r.v);
     if (t) *t = r.t;
     return true;
 }
@@ -192,6 +205,8 @@ int tsdb_query(int ch, uint32_t from, uint32_t to, int max, tsdb_pt_t *out)
     else o = query_ring(&c->r60, from, to, max, out);
     if (!o && c->raw_count) o = query_raw(c, from, to, max, out);   /* window newer than buckets */
     plat_unlock();
+    if (s_f && is_c(c))
+        for (int i = 0; i < o; i++) { out[i].min = show(c, out[i].min); out[i].max = show(c, out[i].max); out[i].avg = show(c, out[i].avg); }
     return o;
 }
 

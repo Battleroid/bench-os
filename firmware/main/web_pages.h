@@ -134,7 +134,7 @@ static const char READINGS[] =
     "function fmt(c){return c.value===null?'--':Number(c.value).toFixed(c.decimals)}"
     "function ch(d){return M.channels.find(c=>c.id===d.dataset.id)}"
     /* the table: built when the channels change, its values updated in place so ticks aren't lost */
-    "function rows(){const k=M.channels.map(c=>c.id).join();"
+    "function rows(){const k=M.channels.map(c=>c.id+c.unit).join();"   /* (a unit changes when the Tab5 switches between C and F) */
     "if(k!==ids){ids=k;$('t').innerHTML=M.channels.map((c,i)=>`<tr><td><input type=checkbox data-id='${e(c.id)}' ${sel.includes(c.id)?'checked':''}>"
     "<td>${e(c.name)} <span class=dim>${e(c.id)}</span><td class=v id='v${i}'><td>${e(c.unit)}<td class=dim>${e(c.source)}<span id='g${i}'></span>`).join('')}"
     "M.channels.forEach((c,i)=>{$('v'+i).textContent=fmt(c);$('g'+i).textContent=c.live?'':' (off)'})}"

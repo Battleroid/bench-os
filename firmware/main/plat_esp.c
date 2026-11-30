@@ -148,6 +148,45 @@ bool plat_volume_space(const char *path, uint64_t *total, uint64_t *free_bytes)
     return false;
 }
 
+/* the microSD card, for Card Setup */
+void plat_card_info(plat_card_t *c)
+{
+    memset(c, 0, sizeof *c);
+    if (plat_disk_mode()) { c->state = PLAT_CARD_USB; return; }
+    t5_sd_state_t st = t5_storage_sd_state();
+    c->state = st == T5_SD_MOUNTED ? PLAT_CARD_OK : st == T5_SD_FAILED ? PLAT_CARD_UNREADABLE : st == T5_SD_EJECTED ? PLAT_CARD_EJECTED : PLAT_CARD_NONE;
+    t5_sd_info_t i;
+    if (c->state != PLAT_CARD_OK || t5_storage_sd_info(&i) != T5_OK) return;
+    snprintf(c->product, sizeof c->product, "%.7s", i.name);
+    c->total = i.total_bytes;
+    c->free = i.free_bytes;
+    c->capacity_mb = i.capacity_mb;
+    c->khz = i.freq_khz;
+    c->bus_width = i.bus_width;
+    c->cluster = i.cluster_bytes;
+    static const char *const FS[] = { "", "FAT12", "FAT16", "FAT32", "exFAT" };
+    snprintf(c->fs, sizeof c->fs, "%s", i.fs_type < 5 ? FS[i.fs_type] : "");
+}
+extern int elfapp_loaded(void);                     /* elfapp_plat.c */
+bool plat_card_format(char *err, size_t n)
+{
+    plat_web_status_t ws;
+    plat_web_status(&ws);
+    plat_map_status_t ms;
+    plat_maps_status(&ms);
+    plat_card_t c;
+    plat_card_info(&c);
+    if (c.state == PLAT_CARD_USB) { snprintf(err, n, "The card is shared over USB-C (USB disk mode). Stop sharing it first."); return false; }
+    if (c.state == PLAT_CARD_NONE || c.state == PLAT_CARD_EJECTED) { snprintf(err, n, "There's no microSD card in the Tab5."); return false; }
+    if (rec_active()) { snprintf(err, n, "The Data Logger is writing to the card. Stop logging first."); return false; }
+    if (elfapp_loaded()) { snprintf(err, n, "A native app from the card is open. Quit it first."); return false; }
+    if (ws.running) { snprintf(err, n, "Web Sharing is sharing the card. Stop it first."); return false; }
+    if (ms.running) { snprintf(err, n, "Maps are downloading to the card. Cancel the download first."); return false; }
+    t5_err_t e = t5_storage_sd_format();
+    if (e != T5_OK) { snprintf(err, n, "The card couldn't be initialized (%s). Try another card, or check it in a computer.", t5_err_str(e)); return false; }
+    return true;
+}
+
 void plat_restart(void) { esp_restart(); }
 
 #include "t5_battery/battery.h"

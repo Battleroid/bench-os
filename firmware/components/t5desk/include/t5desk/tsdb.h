@@ -38,3 +38,13 @@ bool tsdb_last(int ch, float *v, uint32_t *t_ms);
 int tsdb_query(int ch, uint32_t from_ms, uint32_t to_ms, int max, tsdb_pt_t *out);
 /* min / max / average of the raw window [from, to]. False when no samples. */
 bool tsdb_stats(int ch, uint32_t from_ms, uint32_t to_ms, float *mn, float *mx, float *avg);
+
+/* Temperature units (Control Panels > Date, Time & Units): channels in "°C" are stored in Celsius
+ * and read back (tsdb_info, tsdb_last, tsdb_query, tsdb_stats) in the unit chosen, so every
+ * chart, list, log and alert follows it. Writers always push Celsius. tsdb_temp converts a
+ * Celsius value of an app's own (the thermal camera's) the same way. */
+void tsdb_set_fahrenheit(bool on);
+bool tsdb_fahrenheit(void);
+bool tsdb_is_temp(int ch);          /* stored in Celsius, whatever it's shown in */
+float tsdb_temp(float celsius);
+const char *tsdb_temp_unit(void);   /* "°C" or "°F" */

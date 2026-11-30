@@ -342,7 +342,12 @@ t5_err_t t5_storage_sd_reclaim(void *card)
 t5_err_t t5_storage_sd_format(void)
 {
     lock();
-    t5_err_t e = s_sd == T5_SD_MOUNTED ? t5_storage_hw_sd_format() : T5_ERR_STATE;
+    t5_err_t e = T5_ERR_STATE;
+    if (s_sd == T5_SD_MOUNTED) e = t5_storage_hw_sd_format();
+    else if (s_sd == T5_SD_FAILED) {                  /* one it can't read: format it as it mounts */
+        e = t5_storage_hw_sd_mount_format();
+        if (e == T5_OK) { s_sd = T5_SD_MOUNTED; s_dead = 0; t5_event_post(T5_EV_SD_INSERTED, NULL, 0); }
+    }
     unlock();
     if (e == T5_OK) T5_LOGW(TAG, "SD card formatted");
     return e;

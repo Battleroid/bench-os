@@ -21,6 +21,15 @@ static entry_t A[MAXA];
 static int s_n;
 
 static entry_t *find(const char *id) { for (int i = 0; i < s_n; i++) if (!strcmp(A[i].id, id)) return &A[i]; return NULL; }
+/* A temperature's thresholds are kept in Celsius, like its readings, and come and go in the unit
+ * shown (tsdb.h), so switching between Celsius and Fahrenheit doesn't move them. */
+static alert_t shown(const entry_t *e)
+{
+    alert_t a = e->a;
+    if (tsdb_is_temp(tsdb_find(e->id))) { a.above = tsdb_temp(a.above); a.below = tsdb_temp(a.below); }
+    return a;
+}
+static float to_c(const char *id, float v) { return tsdb_is_temp(tsdb_find(id)) && tsdb_fahrenheit() ? (v - 32.f) * 5.f / 9.f : v; }
 static void save(void)
 {
     char real[200];
@@ -52,7 +61,7 @@ bool alert_get(const char *id, alert_t *out)
 {
     entry_t *e = find(id);
     if (!e) return false;
-    if (out) *out = e->a;
+    if (out) *out = shown(e);
     return true;
 }
 void alert_set(const char *id, const alert_t *a)
@@ -69,6 +78,8 @@ void alert_set(const char *id, const alert_t *a)
         snprintf(e->id, sizeof e->id, "%s", id);
     }
     e->a = *a;
+    e->a.above = to_c(id, a->above);
+    e->a.below = to_c(id, a->below);
     e->state = e->pending = 0;
     save();
 }
@@ -80,7 +91,8 @@ static void say(entry_t *e, float v, int dir)
     tsdb_info_t in;
     if (!tsdb_info(ch, &in)) return;
     char title[96], msg[160];
-    snprintf(title, sizeof title, "%s is %s %.*f %s.", in.name, dir > 0 ? "above" : "below", in.decimals, dir > 0 ? e->a.above : e->a.below, in.unit);
+    alert_t a = shown(e);
+    snprintf(title, sizeof title, "%s is %s %.*f %s.", in.name, dir > 0 ? "above" : "below", in.decimals, dir > 0 ? a.above : a.below, in.unit);
     snprintf(msg, sizeof msg, "It reads %.*f %s (%s). Change or remove the alert in Data Logger.", in.decimals, v, in.unit, in.source);
     if (e->a.sound) plat_sound("alert");
     static const char *const ok[] = { "OK" };
@@ -98,11 +110,12 @@ static void check(lv_timer_t *t)
         float v;
         uint32_t ts;
         if (!tsdb_last(ch, &v, &ts) || (int32_t)(now - ts) > 10000 || isnan(v)) continue;
-        int dir = e->a.has_above && v > e->a.above ? 1 : e->a.has_below && v < e->a.below ? -1 : 0;
+        alert_t a = shown(e);                                 /* v is in the unit shown too */
+        int dir = a.has_above && v > a.above ? 1 : a.has_below && v < a.below ? -1 : 0;
         if (dir && dir != e->state) {
             if (++e->pending >= 2) { e->state = dir; e->pending = 0; say(e, v, dir); }
         } else if (!dir && e->state) {
-            float th = e->state > 0 ? e->a.above : e->a.below, margin = fabsf(th) * 0.02f;
+            float th = e->state > 0 ? a.above : a.below, margin = fabsf(th) * 0.02f;
             if ((e->state > 0 && v < th - margin) || (e->state < 0 && v > th + margin)) e->state = 0;
             e->pending = 0;
         } else e->pending = 0;

@@ -12,6 +12,7 @@
 #include "t5desk/theme.h"
 #include "t5desk/widgets.h"
 #include "t5desk/wm.h"
+#include "t5desk/tsdb.h"
 
 #define TW PLAT_THERMAL_W
 #define TH PLAT_THERMAL_H
@@ -29,6 +30,7 @@ static const uint32_t PAL_STOPS[PAL_N][8] = {
 };
 enum { RNG_AUTO, RNG_ROOM, RNG_WIDE, RNG_N };
 static const char *const RNG_NAMES[RNG_N] = { "Automatic", "15 to 40 \xc2\xb0""C", "0 to 100 \xc2\xb0""C" };
+static const char *const RNG_NAMES_F[RNG_N] = { "Automatic", "59 to 104 \xc2\xb0""F", "32 to 212 \xc2\xb0""F" };   /* the same ranges */
 
 static PSRAM_BSS struct {
     wm_win_t *w;
@@ -74,7 +76,7 @@ static void build_lut(void)
         T.pal888[i][0] = (uint8_t)r; T.pal888[i][1] = (uint8_t)g; T.pal888[i][2] = (uint8_t)bl;
     }
 }
-static void fmt_t(char *b, size_t n, float v) { snprintf(b, n, "%.1f \xc2\xb0""C", v); }
+static void fmt_t(char *b, size_t n, float v) { snprintf(b, n, "%.1f %s", tsdb_temp(v), tsdb_temp_unit()); }   /* Celsius in, the unit chosen out */
 
 /* the color scale under the picture, and its end labels */
 static void paint_scale(void)
@@ -206,8 +208,8 @@ static void readouts(void)
     else if (T.saved[0]) snprintf(b, sizeof b, "Saved \"%s\"", T.saved);
     else if (limited) snprintf(b, sizeof b, "The bus couldn't keep up: back to 8 Hz");
     else if (T.frozen) snprintf(b, sizeof b, "Frozen \xc2\xb7 tap Resume to go live");
-    else if (T.rate > 0) snprintf(b, sizeof b, "Sensor %.1f \xc2\xb0""C \xc2\xb7 %.0f Hz", T.ta, T.rate);
-    else snprintf(b, sizeof b, "Sensor %.1f \xc2\xb0""C", T.ta);
+    else if (T.rate > 0) snprintf(b, sizeof b, "Sensor %.1f %s \xc2\xb7 %.0f Hz", tsdb_temp(T.ta), tsdb_temp_unit(), T.rate);
+    else snprintf(b, sizeof b, "Sensor %.1f %s", tsdb_temp(T.ta), tsdb_temp_unit());
     lv_label_set_text(T.status, b);
     lv_obj_set_style_text_color(T.status, lv_color_hex(T.gif ? C_DOWN : C_INK), 0);
     if (T.rec) { if (T.have) lv_obj_remove_state(T.rec, LV_STATE_DISABLED); else lv_obj_add_state(T.rec, LV_STATE_DISABLED); }
@@ -563,7 +565,7 @@ static void thermal_open(const char *arg)
     lv_obj_set_style_min_height(T.v_spot, lv_font_get_line_height(ui_font(T5F_VALUE)), 0);   /* hint or value: same height */
     wm_item_t pi[PAL_N], ri[RNG_N];
     for (int i = 0; i < PAL_N; i++) pi[i] = (wm_item_t){ .label = PAL_NAMES[i] };
-    for (int i = 0; i < RNG_N; i++) ri[i] = (wm_item_t){ .label = RNG_NAMES[i] };
+    for (int i = 0; i < RNG_N; i++) ri[i] = (wm_item_t){ .label = tsdb_fahrenheit() ? RNG_NAMES_F[i] : RNG_NAMES[i] };
     lv_obj_t *pp = ui_popup(right, pi, PAL_N, T.pal, 140, on_pal, NULL);
     wm_help(pp, "Colors", "Iron and Rainbow make small differences easy to see; Gray is plain.");
     lv_obj_t *rp = ui_popup(right, ri, RNG_N, T.rng, 140, on_rng, NULL);

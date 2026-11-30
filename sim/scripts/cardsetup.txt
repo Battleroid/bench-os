@@ -1,0 +1,45 @@
+# Card Setup: the card's details, Initialize (asks first; the sim's card only pretends to be
+# erased), then Celsius/Fahrenheit in Date, Time & Units and the Data Logger following it
+wait 1500
+open cardsetup
+wait 500
+shot cs01-card
+tap 680 562
+wait 400
+shot cs02-ask
+key esc
+wait 300
+open panels datetime
+wait 500
+shot cs03-units-panel
+press 478 462
+wait 300
+move 478 505
+wait 200
+release
+wait 400
+shot cs04-fahrenheit
+key w ctrl
+wait 200
+open recorder
+wait 800
+shot cs05-logger-f
+key w ctrl
+wait 200
+open thermal
+wait 1500
+shot cs06-thermal-f
+key w ctrl
+wait 200
+# Initialize, all the way (the sim's card waits 2.5 s and reports success)
+open cardsetup
+wait 300
+tap 680 562
+wait 400
+drag 853 415 853 415 3 60
+wait 300
+shot cs07-initializing
+wait 3000
+shot cs08-ready
+key enter
+wait 200

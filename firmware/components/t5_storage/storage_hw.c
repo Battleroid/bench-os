@@ -120,6 +120,9 @@ t5_err_t t5_storage_hw_sd_info(t5_sd_info_t *out)
         out->total_bytes = total;
         out->free_bytes = freeb;
     }
+    int ft = 0, cb = 0;
+    extern int t5_storage_hw_sd_fat_info(int *fs_type, int *cluster_bytes);
+    if (t5_storage_hw_sd_fat_info(&ft, &cb) == 0) { out->fs_type = (uint8_t)ft; out->cluster_bytes = (uint32_t)cb; }
     return T5_OK;
 }
 
@@ -148,10 +151,36 @@ int t5_storage_hw_sd_fat_info(int *fs_type, int *cluster_bytes)
     return 0;
 }
 
+/* FAT32 clusters for the card's size, as the SD Association's formatter picks them: 32 KB from
+ * 8 GB up (fewer, bigger clusters keep the FAT small and big files quick), 16 KB below. */
+static size_t cluster_for(const sdmmc_card_t *c)
+{
+    uint64_t bytes = (uint64_t)c->csd.capacity * c->csd.sector_size;
+    return bytes >= 8ull * 1024 * 1024 * 1024 ? 32 * 1024 : 16 * 1024;
+}
 t5_err_t t5_storage_hw_sd_format(void)
 {
     if (!s_card) return T5_ERR_STATE;
-    return esp_vfs_fat_sdcard_format(T5_SD_PATH, s_card) == ESP_OK ? T5_OK : T5_ERR_IO;
+    esp_vfs_fat_mount_config_t cfg = { .max_files = 8, .allocation_unit_size = cluster_for(s_card) };
+    return esp_vfs_fat_sdcard_format_cfg(T5_SD_PATH, s_card, &cfg) == ESP_OK ? T5_OK : T5_ERR_IO;
+}
+/* A card that answers but won't mount (new, or exFAT or NTFS from another device): mounting with
+ * format_if_mount_failed makes it FAT32. Only on request: it erases the card. (32 KB clusters:
+ * the size isn't known until the card is up, and such cards are mostly big ones.) */
+t5_err_t t5_storage_hw_sd_mount_format(void)
+{
+    sdmmc_host_t host;
+    sdmmc_slot_config_t slot;
+    T5_RETURN_ON_ERR(sd_config(&host, &slot));
+    const esp_vfs_fat_sdmmc_mount_config_t mount = {
+        .format_if_mount_failed = true,
+        .max_files = 8,
+        .allocation_unit_size = 32 * 1024,
+    };
+    esp_err_t e = esp_vfs_fat_sdmmc_mount(T5_SD_PATH, &host, &slot, &mount, &s_card);
+    if (e == ESP_OK) return T5_OK;
+    s_card = NULL;
+    return e == ESP_FAIL ? T5_ERR_IO : T5_ERR_NOT_FOUND;
 }
 
 /* Raw card for USB mass storage (t5_usb): no filesystem. */

@@ -35,6 +35,8 @@ typedef struct {
     uint8_t bus_width;
     uint64_t total_bytes;
     uint64_t free_bytes;
+    uint8_t fs_type;          /* FatFs: 1 FAT12, 2 FAT16, 3 FAT32, 4 exFAT; 0 unknown */
+    uint32_t cluster_bytes;
 } t5_sd_info_t;
 
 /* Mount /data (formatting it if it won't mount) and start SD polling. */
@@ -56,8 +58,9 @@ t5_err_t t5_storage_sd_rescan(void);
 /* USB mass storage: unmount /sd and lend the raw card (an sdmmc_card_t *)
  * to the USB stack; reclaim remounts it. */
 t5_err_t t5_storage_sd_lend(void **card);
-/* Erase the mounted SD card (a new FAT filesystem; slow on big cards: not
- * on the UI task). */
+/* Erase the SD card as FAT32 (clusters for its size): a mounted one, or one that
+ * answers but won't mount (FAILED: new, exFAT, NTFS), which is then mounted. Slow
+ * on big cards: not on the UI task. */
 t5_err_t t5_storage_sd_format(void);
 t5_err_t t5_storage_sd_reclaim(void *card);
 

@@ -6,6 +6,7 @@
 #include "t5desk/app.h"
 #include "t5desk/lrt.h"
 #include "t5desk/plat.h"
+#include "t5desk/tsdb.h"
 #include "t5desk/theme.h"
 #include "t5desk/widgets.h"
 #include "t5desk/wm.h"
@@ -213,7 +214,7 @@ void app_about_register(void) { app_register(&ABOUT); }
 /* ---- control panels ------------------------------------------------------------------ */
 enum { P_APPEARANCE, P_DATETIME, P_DISPLAY, P_ENERGY, P_NETWORK, P_SOUND, P_TOUCH, P_N };
 static const char *const PANEL_ID[P_N] = { "appearance", "datetime", "display", "energy", "network", "sound", "touch" };
-static const char *const PANEL_TITLE[P_N] = { "Appearance", "Date & Time", "Display", "Energy", "Network", "Sound", "Touch & Keyboard" };
+static const char *const PANEL_TITLE[P_N] = { "Appearance", "Date, Time & Units", "Display", "Energy", "Network", "Sound", "Touch & Keyboard" };
 static wm_win_t *s_panel[P_N];
 
 static void net_closed_hook(void);
@@ -443,9 +444,16 @@ static void dt_arrows(lv_event_t *e)
 }
 static void on_h24(lv_event_t *e) { plat_setting_set("h24", ui_check_get(lv_event_get_current_target_obj(e))); dt_paint(); }
 static void on_tz(lv_event_t *e) { plat_tz_set(ui_popup_get(lv_event_get_current_target_obj(e))); dt_paint(); }
+/* temperatures everywhere (charts, Data Logger, alerts, logs, Web Sharing, the thermal camera): tsdb.h */
+static void on_temp_unit(lv_event_t *e)
+{
+    bool f = ui_popup_get(lv_event_get_current_target_obj(e)) == 1;
+    plat_setting_set("temp_f", f);
+    tsdb_set_fahrenheit(f);
+}
 static void datetime_build(void)
 {
-    lv_obj_t *b = panel_window(P_DATETIME, 330, 210);
+    lv_obj_t *b = panel_window(P_DATETIME, 330, 270);
     lv_obj_t *g = ui_group(b, "Current time", false);
     lv_obj_t *r = hrow(g, 6);
     lv_obj_t *f = lv_obj_create(r);
@@ -481,6 +489,14 @@ static void datetime_build(void)
     lv_obj_t *slot = ui_labeled(g, "Zone:", 50);
     int cur = plat_tz_current();
     ui_popup(slot, zones, nz, cur < 0 ? 0 : cur, 200, on_tz, NULL);
+    g = ui_group(b, "Units", false);
+    static const char *const TU[] = { "Celsius (\xc2\xb0""C)", "Fahrenheit (\xc2\xb0""F)" };
+    wm_item_t tu[2];
+    memset(tu, 0, sizeof tu);
+    for (int i = 0; i < 2; i++) tu[i].label = TU[i];
+    slot = ui_labeled(g, "Temperature:", 96);
+    lv_obj_t *tp = ui_popup(slot, tu, 2, tsdb_fahrenheit() ? 1 : 0, 160, on_temp_unit, NULL);
+    wm_help(tp, "Temperature", "How every temperature is shown: charts, the Data Logger and its logs, alerts, Web Sharing and the thermal camera.");
     s_dt.part = 0;
     dt_paint();
 }

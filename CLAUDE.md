@@ -106,6 +106,7 @@ The USB-Serial-JTAG console (COM5, 115200) is the test harness. Drive it from a 
 **Demand-driven sensors:**
 - Expensive sensors (the thermal camera, the mic) run only while a chart, the recorder or an alert uses their channel (`tsdb_touch` / `tsdb_seen`).
 - `plat_exclusive()` (full-screen games) pauses sensors, logging and alerts.
+- Temperature units: channels whose unit is "°C" are stored in Celsius, and tsdb's readers (`tsdb_info`, `tsdb_last`, `tsdb_query`) return the unit chosen in Control Panels. Writers always push Celsius. Alert thresholds are kept in Celsius too. An app with Celsius values of its own (the thermal camera) uses `tsdb_temp()` and `tsdb_temp_unit()`. The `temp_f` setting applies at startup or from the panel; `set temp_f` on the console only changes the saved value.
 - User sensors come in three ways, all publishing to tsdb: `sensorfile.c` (TOML files in `/data/sensors/` and `/sd/sensors/`), Lua apps with `autostart = true` (`lrt_autostart`), and C drivers in `firmware/main/`. `app.c` starts the first two 3 s after boot. Each channel takes about 70 KB of PSRAM, up to `TSDB_MAX_CH` (64).
 
 **Display:** video, camera and Doom frames go through `t5_plane`, where the PPA scales straight into the framebuffer. The fast path needs the plane on `lv_screen_active()`, wholly on screen and opaque.
