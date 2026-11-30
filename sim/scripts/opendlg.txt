@@ -1,0 +1,22 @@
+# Picture Viewer on its own asks which picture (the Open dialog); File > Open from the desktop too
+wait 1800
+open picture
+wait 600
+shot o01-dialog
+tap 488 166
+wait 300
+shot o02-where
+key esc
+wait 200
+dtap 260 225
+wait 800
+shot o03-picture
+tap 30 20
+wait 200
+key esc
+wait 200
+tap 1140 300
+wait 200
+tap 97 18
+wait 300
+shot o04-file-menu

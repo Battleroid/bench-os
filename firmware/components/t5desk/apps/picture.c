@@ -1,5 +1,6 @@
 // Picture Viewer: JPEG, PNG and BMP pictures, fitted to the window, with Previous and Next through the
-// folder's pictures. Opens from Files (or shows the camera's DCIM folder when opened on its own).
+// folder's pictures. The app for pictures: Files and File > Open open them here; opened on its own,
+// it asks which picture (the Open dialog).
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -108,7 +109,14 @@ static void show(int i)
 static void on_prev(lv_event_t *e) { (void)e; if (PV.n) show((PV.cur + PV.n - 1) % PV.n); }
 static void on_next(lv_event_t *e) { (void)e; if (PV.n) show((PV.cur + 1) % PV.n); }
 static void resized(wm_win_t *w, int cw, int ch) { (void)w; (void)cw; (void)ch; refit(); }
-static void on_key(wm_win_t *w, uint32_t k, uint8_t mods) { (void)w; (void)mods; if (k == LV_KEY_LEFT) on_prev(NULL); else if (k == LV_KEY_RIGHT) on_next(NULL); }
+static void act_open(void *a);
+static void on_key(wm_win_t *w, uint32_t k, uint8_t mods)
+{
+    (void)w;
+    if (mods && (k == 'o' || k == 'O')) act_open(NULL);              /* Ctrl O */
+    else if (k == LV_KEY_LEFT) on_prev(NULL);
+    else if (k == LV_KEY_RIGHT) on_next(NULL);
+}
 static void on_plain_key(lv_event_t *e) { on_key(NULL, lv_event_get_key(e), 0); }      /* the arrows, without Ctrl */
 static void focused(wm_win_t *w) { (void)w; ui_key_catcher_focus(PV.catcher); }
 /* Picture menu: this picture on the desktop (Fill, unless another way was chosen before) */
@@ -124,8 +132,20 @@ static void act_desktop(void *a)
     if (!wm_set_desktop_picture(path, mode, err, sizeof err)) { wm_alert_kind(WM_STOP, "The picture can't be used.", err, ok, 1, 0, NULL, NULL); return; }
     plat_sound("click");
 }
+static void picture_open(const char *arg);
+static const char *const PIC_EXTS[] = { "jpg", "jpeg", "png", "bmp", NULL };
+static void chosen(const char *path, void *arg) { (void)arg; picture_open(path); }
+static void act_open(void *a)
+{
+    (void)a;
+    ui_open_dialog("Open a Picture", "Picture Viewer", PV.dir[0] ? PV.dir : "/sd/DCIM", PIC_EXTS, chosen, NULL);
+}
+static void act_close(void *a) { (void)a; if (PV.w) wm_close(PV.w); }
+static const wm_item_t FILE_ITEMS[] = { { .label = "Open...", .shortcut = "Ctrl O", .fn = act_open }, { 0 },
+                                        { .label = "Close Window", .shortcut = "Ctrl W", .fn = act_close } };
 static const wm_item_t PIC_ITEMS[] = { { .label = "Set as Desktop Picture", .fn = act_desktop } };
-static const wm_menu_t PIC_MENU = { "Picture", PIC_ITEMS, 1 };
+static const wm_menu_t PIC_MENUS[] = { { "File", FILE_ITEMS, 3 }, { "Picture", PIC_ITEMS, 1 } };
+static void on_open_btn(lv_event_t *e) { (void)e; act_open(NULL); }
 static void closed(wm_win_t *w)
 {
     (void)w;
@@ -137,7 +157,7 @@ static void picture_open(const char *arg)
 {
     if (!PV.w) {
         wm_win_cfg_t c = { .title = "Picture Viewer", .x = -1, .w = 580, .h = 380, .resizable = true, .app_name = "Picture Viewer",
-                           .menus = &PIC_MENU, .menu_count = 1,
+                           .menus = PIC_MENUS, .menu_count = 2,
                            .on_close = closed, .on_resize = resized, .on_key = on_key, .on_focus = focused };
         PV.w = wm_window(&c);
         lv_obj_t *col = lv_obj_create(wm_content(PV.w));
@@ -161,6 +181,7 @@ static void picture_open(const char *arg)
         lv_obj_set_size(br, LV_PCT(100), LV_SIZE_CONTENT);
         ui_flex(br, LV_FLEX_FLOW_ROW, 8, 0);
         lv_obj_set_flex_align(br, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        ui_button(br, "Open...", false, on_open_btn, NULL);
         PV.prev = ui_button(br, "Previous", false, on_prev, NULL);
         PV.next = ui_button(br, "Next", false, on_next, NULL);
         PV.info = ui_label(br, "", T5F_META, C_INK2);
@@ -169,12 +190,20 @@ static void picture_open(const char *arg)
         lv_label_set_long_mode(PV.info, LV_LABEL_LONG_MODE_DOTS);
         PV.catcher = ui_key_catcher(col, on_plain_key, NULL);
     } else wm_focus(PV.w);
-    char dir[160] = "/sd/DCIM", file[64] = "";
-    if (arg && arg[0]) {
-        snprintf(dir, sizeof dir, "%s", arg);
-        char *sl = strrchr(dir, '/');
-        if (sl) { snprintf(file, sizeof file, "%s", sl + 1); *sl = 0; }
+    if (!arg || !arg[0]) {                                  /* on its own: which picture? */
+        if (!PV.n) {
+            lv_label_set_text(PV.msg, "No picture is open.");
+            lv_obj_remove_flag(PV.msg, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_state(PV.prev, LV_STATE_DISABLED);
+            lv_obj_add_state(PV.next, LV_STATE_DISABLED);
+            act_open(NULL);
+        }
+        return;
     }
+    char dir[160], file[64] = "";
+    snprintf(dir, sizeof dir, "%s", arg);
+    char *sl = strrchr(dir, '/');
+    if (sl) { snprintf(file, sizeof file, "%s", sl + 1); *sl = 0; }
     load_dir(dir);
     if (PV.n > 1) { lv_obj_remove_state(PV.prev, LV_STATE_DISABLED); lv_obj_remove_state(PV.next, LV_STATE_DISABLED); }
     else { lv_obj_add_state(PV.prev, LV_STATE_DISABLED); lv_obj_add_state(PV.next, LV_STATE_DISABLED); }

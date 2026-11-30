@@ -217,19 +217,7 @@ static void open_entry(fwin_t *f, int i)
     entry_t *e = &f->e[i];
     if (e->pkg) { lrt_launch(e->path); return; }
     if (e->dir) { files_open_path(e->path); return; }
-    if (ext_is(e->name, "dash")) {
-        char n[64];
-        snprintf(n, sizeof n, "%.*s", (int)(strlen(e->name) - 5), e->name);
-        app_open("dashboards", n);
-        return;
-    }
-    if (ext_is(e->name, "txt") || ext_is(e->name, "csv") || ext_is(e->name, "md") || ext_is(e->name, "lua") || ext_is(e->name, "log")) {
-        if (ext_is(e->name, "lua") && app_open("editor", e->path)) return;
-        app_open("notes", e->path);
-        return;
-    }
-    if (ext_is(e->name, "wav") || ext_is(e->name, "mp3") || ext_is(e->name, "avi")) { app_open("player", e->path); return; }
-    if (ext_is(e->name, "jpg") || ext_is(e->name, "jpeg") || ext_is(e->name, "png") || ext_is(e->name, "bmp")) { app_open("picture", e->path); return; }
+    if (app_open_document(e->path)) return;
     char m[140];
     snprintf(m, sizeof m, "\"%s\" is a %s, and no Bench OS app opens that kind of file yet.", e->name, kind_of(e));
     oops("This file can't be opened.", m);

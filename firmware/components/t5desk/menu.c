@@ -427,7 +427,17 @@ static void act_zoom(void *a) { (void)a; if (wm_active()) wm_toggle_zoom(wm_acti
 static void act_collapse(void *a) { (void)a; if (wm_active()) wm_toggle_collapse(wm_active()); }
 static void act_popup(void *a) { (void)a; wm_win_t *w = wm_active(); if (w) wm__set_popup(w, !w->popup); }
 static void act_lock(void *a) { (void)a; wm_set_touch_lock(true); }
-static const wm_item_t DEF_FILE[] = { { "Close Window", "Ctrl W", act_close, NULL, false }, { "Close All Windows", NULL, act_close_all, NULL, false } };
+/* File > Open...: any file, in the app for its kind */
+static void doc_chosen(const char *path, void *arg)
+{
+    (void)arg;
+    if (app_open_document(path)) return;
+    static const char *const ok[] = { "OK" };
+    wm_alert_kind(WM_STOP, "This file can't be opened.", "No Bench OS app opens that kind of file yet.", ok, 1, 0, NULL, NULL);
+}
+static void act_open_doc(void *a) { (void)a; ui_open_dialog("Open", "Desktop", "/sd", NULL, doc_chosen, NULL); }
+static const wm_item_t DEF_FILE[] = { { "Open...", "Ctrl O", act_open_doc, NULL, false }, { NULL },
+                                      { "Close Window", "Ctrl W", act_close, NULL, false }, { "Close All Windows", NULL, act_close_all, NULL, false } };
 static const wm_item_t DEF_EDIT[] = { { "Undo", "Ctrl U", NULL, NULL, true }, { NULL }, { "Cut", "Ctrl X", NULL, NULL, true },
                                       { "Copy", "Ctrl C", NULL, NULL, true }, { "Paste", "Ctrl V", NULL, NULL, true } };
 static const wm_item_t DEF_VIEW[] = { { "Lock Touch", "Ctrl L", act_lock, NULL, false } };
@@ -438,10 +448,10 @@ static void sp_off(void *a) { (void)a; desk_ask_off(); }
 static const wm_item_t DEF_SPECIAL[] = { { "Empty Trash...", NULL, sp_empty, NULL, false }, { NULL }, { "Sleep", NULL, sp_sleep, NULL, false },
                                          { "Restart...", NULL, sp_restart, NULL, false }, { "Shut Down...", NULL, sp_off, NULL, false } };
 /* the desktop's own menus (and any window without menus of its own), the Special menu included */
-static const wm_menu_t DEF_MENUS[] = { { "File", DEF_FILE, 2 }, { "Edit", DEF_EDIT, 5 }, { "View", DEF_VIEW, 1 }, { "Special", DEF_SPECIAL, 5 } };
+static const wm_menu_t DEF_MENUS[] = { { "File", DEF_FILE, 4 }, { "Edit", DEF_EDIT, 5 }, { "View", DEF_VIEW, 1 }, { "Special", DEF_SPECIAL, 5 } };
 
 /* an app's window with no menus of its own: just File and Edit (View and Special are the desktop's) */
-static const wm_menu_t APP_MENUS[] = { { "File", DEF_FILE, 2 }, { "Edit", DEF_EDIT, 5 } };
+static const wm_menu_t APP_MENUS[] = { { "File", DEF_FILE, 4 }, { "Edit", DEF_EDIT, 5 } };
 static const wm_menu_t *menus_of(wm_win_t *w, int *n)
 {
     if (w && w->cfg.menu_count) { *n = w->cfg.menu_count; return w->cfg.menus; }

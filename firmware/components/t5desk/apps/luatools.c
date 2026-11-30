@@ -200,13 +200,16 @@ static void ed_run_do(ed_t *e)
 static void ed_stop(lv_event_t *ev) { ed_t *e = lv_event_get_user_data(ev); if (e->app) lrt_stop(e->app); }
 static void ed_close(void *a) { wm_close(((ed_t *)a)->w); }
 static void ed_new(void *a) { (void)a; app_open("editor", NULL); }
-static void ed_open_dlg(void *a) { (void)a; app_open("files", "/data/apps"); }
+static const char *const LUA_EXTS[] = { "lua", NULL };
+static void ed_chosen(const char *path, void *arg) { (void)arg; app_open("editor", path); }
+static void ed_open_dlg(void *a) { (void)a; ui_open_dialog("Open a Script", "Script Editor", "/data/apps", LUA_EXTS, ed_chosen, NULL); }
 static void ed_key(wm_win_t *w, uint32_t key, uint8_t mods)
 {
     (void)mods;
     ed_t *e = wm_user(w);
     if (key == 's' || key == 'S') ed_save(e);
     else if (key == 'r' || key == 'R') ed_run_do(e);
+    else if (key == 'o' || key == 'O') ed_open_dlg(e);
 }
 static void ed_closed(wm_win_t *w)
 {
@@ -229,7 +232,7 @@ static void editor_open(const char *arg)
     if (!e) return;
     if (arg && *arg == '/') snprintf(e->path, sizeof e->path, "%s", arg);
     e->file[0] = (wm_item_t){ .label = "New Script", .shortcut = "Ctrl N", .fn = ed_new, .arg = e };
-    e->file[1] = (wm_item_t){ .label = "Open...", .fn = ed_open_dlg, .arg = e };
+    e->file[1] = (wm_item_t){ .label = "Open...", .shortcut = "Ctrl O", .fn = ed_open_dlg, .arg = e };
     e->file[2] = (wm_item_t){ .label = "Save", .shortcut = "Ctrl S", .fn = ed_save, .arg = e };
     e->file[3] = (wm_item_t){ 0 };
     e->file[4] = (wm_item_t){ .label = "Close Window", .shortcut = "Ctrl W", .fn = ed_close, .arg = e };

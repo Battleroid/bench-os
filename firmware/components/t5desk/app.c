@@ -249,6 +249,28 @@ static void launcher_open(const char *arg)
 }
 static const app_t LAUNCHER = { "launcher", "Applications", "apps", launcher_open, APP_HIDDEN };
 
+/* A document in the app that opens its kind (Files and the Open dialogs use it). */
+static bool ext(const char *path, const char *e)
+{
+    const char *d = strrchr(path, '.');
+    return d && !strcasecmp(d + 1, e);
+}
+bool app_open_document(const char *path)
+{
+    if (ext(path, "dash")) {
+        const char *b = strrchr(path, '/');
+        b = b ? b + 1 : path;
+        char n[64];
+        snprintf(n, sizeof n, "%.*s", (int)(strlen(b) - 5), b);
+        return app_open("dashboards", n);
+    }
+    if (ext(path, "lua") && app_open("editor", path)) return true;
+    if (ext(path, "txt") || ext(path, "csv") || ext(path, "md") || ext(path, "lua") || ext(path, "log")) return app_open("notes", path);
+    if (ext(path, "wav") || ext(path, "mp3") || ext(path, "avi")) return app_open("player", path);
+    if (ext(path, "jpg") || ext(path, "jpeg") || ext(path, "png") || ext(path, "bmp")) return app_open("picture", path);   /* the picture viewer */
+    return false;
+}
+
 /* Desktop icons: volumes and Trash, each with a contextual menu on long-press. */
 static void vol_open(void *arg) { app_open("files", arg); }
 static void vol_info(void *arg) { char b[48]; snprintf(b, sizeof b, "info:%s", (const char *)arg); app_open("files", b); }

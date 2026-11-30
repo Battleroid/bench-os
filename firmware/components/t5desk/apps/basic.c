@@ -795,7 +795,7 @@ static const wm_item_t PANEL_ITEMS[] = {
 const wm_menu_t PANELS_MENU = { "Control Panels", PANEL_ITEMS, 7 };
 
 /* ---- Notes: a plain-text editor; opens text files from Files ----------------------------- */
-typedef struct { char path[192]; lv_obj_t *ta; wm_item_t file[3]; wm_menu_t menus[1]; } note_t;
+typedef struct { char path[192]; lv_obj_t *ta; wm_item_t file[4]; wm_menu_t menus[1]; } note_t;
 static void note_save(void *a)
 {
     note_t *n = a;
@@ -821,17 +821,27 @@ static void note_save(void *a)
     plat_sound("click");
 }
 static void note_close(void *a) { (void)a; wm_close(wm_active()); }
-static void note_key(wm_win_t *w, uint32_t key, uint8_t mods) { (void)mods; if (key == 's' || key == 'S') note_save(wm_user(w)); }
+static const char *const TEXT_EXTS[] = { "txt", "md", "csv", "log", "lua", NULL };
+static void notes_open(const char *arg);
+static void note_chosen(const char *path, void *arg) { (void)arg; notes_open(path); }
+static void note_open_dlg(void *a) { (void)a; ui_open_dialog("Open a Note", "Notes", "/data", TEXT_EXTS, note_chosen, NULL); }
+static void note_key(wm_win_t *w, uint32_t key, uint8_t mods)
+{
+    (void)mods;
+    if (key == 's' || key == 'S') note_save(wm_user(w));
+    else if (key == 'o' || key == 'O') note_open_dlg(NULL);
+}
 static void note_closed(wm_win_t *w) { lv_free(wm_user(w)); }
 static void notes_open(const char *arg)
 {
     note_t *n = lv_malloc_zeroed(sizeof *n);
     const char *title = "Notes";
     if (arg && *arg == '/') { snprintf(n->path, sizeof n->path, "%s", arg); const char *s = strrchr(arg, '/'); title = s ? s + 1 : arg; }
-    n->file[0] = (wm_item_t){ .label = "Save", .shortcut = "Ctrl S", .fn = note_save, .arg = n };
-    n->file[1] = (wm_item_t){ 0 };
-    n->file[2] = (wm_item_t){ .label = "Close Window", .shortcut = "Ctrl W", .fn = note_close, .arg = n };
-    n->menus[0] = (wm_menu_t){ "File", n->file, 3 };
+    n->file[0] = (wm_item_t){ .label = "Open...", .shortcut = "Ctrl O", .fn = note_open_dlg, .arg = n };
+    n->file[1] = (wm_item_t){ .label = "Save", .shortcut = "Ctrl S", .fn = note_save, .arg = n };
+    n->file[2] = (wm_item_t){ 0 };
+    n->file[3] = (wm_item_t){ .label = "Close Window", .shortcut = "Ctrl W", .fn = note_close, .arg = n };
+    n->menus[0] = (wm_menu_t){ "File", n->file, 4 };
     wm_win_cfg_t c = { .title = title, .x = -1, .w = 300, .h = 190, .resizable = true, .app_name = "Notes",
                        .menus = n->menus, .menu_count = 1, .on_key = note_key, .on_close = note_closed, .user = n };
     wm_win_t *w = wm_window(&c);

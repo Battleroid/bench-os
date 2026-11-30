@@ -18,6 +18,8 @@ void app_register(const app_t *app);
 bool app_open(const char *id, const char *arg);
 int app_count(void);
 const app_t *app_at(int i);
+/* Opens a file in the app for its kind (pictures in Picture Viewer, text in Notes...). False: none does. */
+bool app_open_document(const char *path);
 
 /* Registers the built-in apps, builds the desktop and opens the start-up windows. UI task. */
 void desk_start(void);

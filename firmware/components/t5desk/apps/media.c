@@ -195,10 +195,20 @@ static void pl_closed(wm_win_t *w)
     if (MPL.tick) lv_timer_delete(MPL.tick);
     memset(&MPL, 0, sizeof MPL);
 }
+static void player_open(const char *arg);
+static const char *const MEDIA_EXTS[] = { "wav", "mp3", "avi", NULL };
+static void pl_chosen(const char *path, void *arg) { (void)arg; player_open(path); }
+static void pl_open_dlg(void *a) { (void)a; ui_open_dialog("Open Music or a Movie", "Media Player", "/sd/Music", MEDIA_EXTS, pl_chosen, NULL); }
+static void pl_close(void *a) { (void)a; if (MPL.w) wm_close(MPL.w); }
+static void pl_key(wm_win_t *w, uint32_t key, uint8_t mods) { (void)w; (void)mods; if (key == 'o' || key == 'O') pl_open_dlg(NULL); }
+static const wm_item_t PL_FILE[] = { { .label = "Open...", .shortcut = "Ctrl O", .fn = pl_open_dlg }, { 0 },
+                                     { .label = "Close Window", .shortcut = "Ctrl W", .fn = pl_close } };
+static const wm_menu_t PL_MENU = { "File", PL_FILE, 3 };
 static void player_open(const char *arg)
 {
     if (!MPL.w) {
-        wm_win_cfg_t c = { .title = "Media Player", .x = -1, .w = 600, .h = 380, .resizable = true, .app_name = "Media Player", .on_close = pl_closed };
+        wm_win_cfg_t c = { .title = "Media Player", .x = -1, .w = 600, .h = 380, .resizable = true, .app_name = "Media Player", .on_close = pl_closed,
+                           .menus = &PL_MENU, .menu_count = 1, .on_key = pl_key };
         MPL.w = wm_window(&c);
         MPL.cur = -1;
         lv_obj_t *root = lv_obj_create(wm_content(MPL.w));

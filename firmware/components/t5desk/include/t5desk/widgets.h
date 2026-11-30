@@ -77,3 +77,9 @@ void ui_usage_set(lv_obj_t *o, int used_permille, int reserved_permille);
 
 /* Push, release and drag sounds for a custom clickable object. */
 void ui_sounds(lv_obj_t *o);
+
+/* The Open dialog (opendlg.c): a folder pop-up, the folder's list and Cancel / Open. exts limits the
+ * files shown (NULL-terminated, without dots; NULL for all); cb gets the chosen file's path (not on
+ * Cancel). app_name: the asking app's, for the menu bar. */
+typedef void (*ui_open_cb_t)(const char *path, void *arg);
+void ui_open_dialog(const char *title, const char *app_name, const char *start_dir, const char *const *exts, ui_open_cb_t cb, void *arg);
