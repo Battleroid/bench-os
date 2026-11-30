@@ -8,6 +8,7 @@
 #include "t5desk/lrt.h"
 #include "t5desk/mesh.h"
 #include "t5desk/rec.h"
+#include "t5desk/sensorfile.h"
 #include "t5desk/plat.h"
 #include "t5desk/theme.h"
 #include "t5desk/wm.h"
@@ -376,6 +377,7 @@ static void trash_context(void *arg, int x, int y)
 }
 
 static void open_start(lv_timer_t *t) { (void)t; app_open("dashboards", NULL); }
+static void autostart_cb(lv_timer_t *t) { (void)t; sensorfile_start(); lrt_autostart(); }   /* your own sensors: files and Lua apps */
 
 static void startup_show(void);
 /* Optional apps from bench-os-apps (their own licences, their own repository): a build that
@@ -411,6 +413,8 @@ void desk_start(void)
         lv_timer_create(power_tick, 1000, NULL);
     }
     lrt_install_samples();
+    static bool autostarted;
+    if (!autostarted) { autostarted = true; lv_timer_t *at = lv_timer_create(autostart_cb, 3000, NULL); lv_timer_set_repeat_count(at, 1); }   /* once sensors are up */
     build_system_menu();
     wm_init();
     wm_set_wallpaper(plat_setting_get("wall", 0));

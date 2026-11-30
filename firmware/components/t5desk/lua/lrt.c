@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include "lrt_priv.h"
 #include "t5desk/wm.h"
+#include "t5desk/tsdb.h"
 
 static lapp_t *s_apps;              /* UI task */
 
@@ -373,6 +374,11 @@ static void app_thread(void *p)
         run_timers(a);
     }
     a->stop = true;
+    /* its sensor channels: gone until it runs again (charts and the logger say so) */
+    for (int c = 0; c < tsdb_count(); c++) {
+        tsdb_info_t in;
+        if (tsdb_info(c, &in) && !strncmp(in.source, a->name, sizeof in.source - 1)) tsdb_set_live(c, false);
+    }
     lsys_close_all(a);
     plat_ui_sync(close_ui, a);
     lev_t ev;
@@ -474,6 +480,7 @@ bool lrt_read_manifest(const char *dir, lpkg_t *p)
         else if (!strcmp(k, "version")) snprintf(p->version, sizeof p->version, "%s", v);
         else if (!strcmp(k, "icon")) snprintf(p->icon, sizeof p->icon, "%s", v);
         else if (!strcmp(k, "memory_kb")) p->mem_kb = atoi(v);
+        else if (!strcmp(k, "autostart")) p->autostart = !strcmp(v, "true");
     }
     free(t);
     /* a PNG icon: named in the manifest, or icon.png in the folder */
@@ -540,6 +547,20 @@ static void start_pkg(const lpkg_t *p)
     if (!lrt_start(&c)) {
         static const char *const ok[] = { "OK" };
         wm_alert_kind(WM_STOP, "The app couldn't start.", "There isn't enough memory.", ok, 1, 0, NULL, NULL);
+    }
+}
+/* Apps with autostart = true (sensor drivers, say) start at boot, so their channels log without the
+ * app being opened. Only once its permissions were granted: nothing gets access without asking. */
+void lrt_autostart(void)
+{
+    static lpkg_t pk[16];
+    int n = lrt_packages(pk, 16);
+    for (int i = 0; i < n; i++) {
+        if (!pk[i].autostart) continue;
+        char key[16];
+        perm_key(pk[i].dir, key);
+        uint32_t granted = (uint32_t)plat_setting_get(key, 0);
+        if (!pk[i].perms || ((granted & 0x100) && (granted & pk[i].perms) == pk[i].perms)) start_pkg(&pk[i]);
     }
 }
 static void perm_answer(int b, void *arg)

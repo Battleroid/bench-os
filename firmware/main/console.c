@@ -630,6 +630,15 @@ static int cmd_open(int argc, char **argv)
     return 0;
 }
 
+/* rm PATH: delete a file (test files sent with rx) */
+static int cmd_rm(int argc, char **argv)
+{
+    if (argc < 2) { printf("usage: rm PATH\n"); return 1; }
+    bool ok = remove(argv[1]) == 0;
+    printf(ok ? "removed %s\n" : "cannot remove %s\n", argv[1]);
+    return ok ? 0 : 1;
+}
+
 /* head PATH [LINES]: print the start of a file (logs, settings) */
 static int cmd_head(int argc, char **argv)
 {
@@ -701,6 +710,7 @@ void console_start(void)
         { .command = "ls", .help = "list a folder: ls PATH", .func = cmd_ls },
         { .command = "open", .help = "open an app: open APP [ARG]", .func = cmd_open },
         { .command = "head", .help = "print a file's first lines: head PATH [LINES]", .func = cmd_head },
+        { .command = "rm", .help = "delete a file: rm PATH", .func = cmd_rm },
         { .command = "rec", .help = "data recorder: rec start [MS] [CH...] | rec stop | rec", .func = cmd_rec },
     };
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) esp_console_cmd_register(&cmds[i]);

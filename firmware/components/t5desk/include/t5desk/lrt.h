@@ -43,10 +43,11 @@ void lrt_stop_named(const char *name);
 const char *lrt_icon_named(const char *name);
 bool lrt_usage(int i, const char **name, const char **icon, size_t *mem, size_t *cap);   /* i-th running app (UI task) */
 
-typedef struct { char name[48], dir[160], icon[200], version[16]; uint32_t perms; int mem_kb; } lpkg_t;   /* icon: name or device path */
+typedef struct { char name[48], dir[160], icon[200], version[16]; uint32_t perms; int mem_kb; bool autostart; } lpkg_t;   /* icon: name or device path */
 int lrt_packages(lpkg_t *out, int max);       /* /data/apps then /sd/apps */
 bool lrt_read_manifest(const char *dir, lpkg_t *out);
 void lrt_launch(const char *dir);             /* asks for permissions the first time, then starts */
 bool lrt_check(const char *code, const char *chunkname, char *err, size_t n);   /* syntax only */
 const char *lrt_perm_text(uint32_t perms, char *buf, size_t n);                  /* "GPIO pins and sensors" */
+void lrt_autostart(void);                     /* starts the apps with autostart = true (once granted) */
 void lrt_install_samples(void);               /* puts the sample apps in /data/apps once */

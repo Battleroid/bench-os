@@ -31,7 +31,7 @@ It's built on ESP-IDF 6.1 and LVGL 9.6, and every icon, sound and pattern is dra
 
 **Sensors**
 - On the Tab5: the IMU, battery and microphone.
-- On an I2C backpack: BMP390, SCD30 (CO₂), ENS161 (air quality) and MLX90640 (thermal camera).
+- On an I2C backpack: BMP390, SCD30 (CO₂), ENS161 (air quality) and MLX90640 (thermal camera). These four are only an example. Any mix of sensors that works on the Tab5's I2C bus will do, and [Adding sensors](#adding-sensors) shows how to bring in your own.
 
 Every reading goes into a time-series store that feeds:
 - dashboards (line, bar, gauge and stat charts);
@@ -90,6 +90,114 @@ Bench OS ships with open fonts: Archivo and Obel Mono (SIL OFL). To see it with 
 3. Bake them with `python tools/bake_fonts.py --local`. This writes `firmware/components/t5fonts/local/` (also git-ignored), which the build prefers whenever it exists.
 4. Rebuild. Delete that folder to go back to the open fonts.
 
+## Adding sensors
+
+**The bus.** The backpack is a set of STEMMA QT / Qwiic ports on the Tab5's M5-Bus:
+- G3 is SDA and G4 is SCL, at 3.3 V and 400 kHz.
+- Bench OS switches on the bus's 5 V supply (`EXT5V_EN`), and the backpack's regulator feeds the ports from it.
+- The bus needs pull-up resistors. The backpack has them, and so do most breakout boards.
+
+Any sensor that fits those terms can go on the bus, as long as no two devices share an address. The built-in drivers already use 0x33, 0x53, 0x61 and 0x76/0x77. A sensor can be plugged in or pulled out while the Tab5 runs. Its channels show "off" while the chip is missing, and the BMP390 and sensor files look for it again every two seconds.
+
+**Three ways to add one**, from least work to most:
+
+| | Best for | Rebuild? |
+|---|---|---|
+| A sensor file | Chips with plain registers: read some bytes, scale them | No |
+| A Lua sensor app | Chips that need commands, timing or math | No |
+| A built-in C driver | Fast or complicated chips, such as the thermal camera | Yes |
+
+Each way publishes **channels** to the same time-series store. A new channel then works everywhere:
+- Dashboards can chart it.
+- Alerts can watch it.
+- Web Sharing serves it.
+- The Data Logger lists it (below).
+
+### A sensor file (no code)
+
+Put a `.toml` file in `/data/sensors/` on the device, or in `sensors/` on the microSD card, and restart. Bench OS polls the chip on a thread of its own. One file describes one chip, with up to four readings; Bench OS loads up to eight files.
+
+This one reads a TI TMP117 temperature sensor:
+
+```toml
+# /data/sensors/tmp117.toml
+name = "TMP117"              # shown as the channel's source
+address = 0x48
+interval_ms = 1000           # how often to read (default 1000)
+# init = [0x01, 0x02, 0x20]  # optional: bytes written once, before the first reading
+
+[[reading]]                  # one block per value, up to 4
+id = "tmp117.temp"           # the channel id: unique, and kept the same so logs and dashboards find it
+name = "Board temp"
+unit = "°C"
+register = 0x00              # read from this register...
+# command = [0xFD]           # ...or write these bytes, wait delay_ms, then read
+# delay_ms = 10
+bytes = 2                    # how many bytes to read (1 to 8)
+at = 0                       # where the value starts in those bytes (default 0)
+format = "s16be"             # u8 s8 u16be s16be u16le s16le u24be u32be s32be
+scale = 0.0078125            # value = raw * scale + offset
+offset = 0
+decimals = 2
+```
+
+The channel's source reads "TMP117 @ 0x48". If the chip stops answering three times in a row, its channels go "off", and Bench OS tries again every two seconds.
+
+### A Lua sensor app
+
+When a reading needs more than a scale and an offset, write a small Lua app with no window. It reads the chip with the `i2c` module and publishes with `sensors`. The **Temp & Humidity** sample, which Bench OS writes to `/data/apps/sht4x/`, is the template. It reads a Sensirion SHT4x (SHT40, SHT41, SHT45):
+
+```toml
+# manifest.toml
+name = "Temp & Humidity"
+version = "1.0"
+icon = "air"
+permissions = ["i2c", "sensors"]
+autostart = true             # start at boot, so the channels are there for the Data Logger
+```
+
+```lua
+-- main.lua
+local ADDR = 0x44
+sensors.channel("sht4x.temp", "SHT4x temp", "°C", 2)    -- id, name, unit, decimals
+sensors.channel("sht4x.rh", "SHT4x humidity", "%", 1)
+local function u16(s, i) return s:byte(i) * 256 + s:byte(i + 1) end
+timer.every(2000, function()
+  if not i2c.write(ADDR, 0xFD) then return end           -- start a measurement (not there: try later)
+  sleep(10)
+  local d = i2c.read(ADDR, nil, 6)                       -- nil: no register, just read
+  if not d or #d < 6 then return end
+  sensors.push("sht4x.temp", -45 + 175 * u16(d, 1) / 65535)
+  sensors.push("sht4x.rh", math.max(0, math.min(100, -6 + 125 * u16(d, 4) / 65535)))
+end)
+```
+
+- **The i2c module:**
+  - `i2c.scan()` lists the addresses that answer.
+  - `i2c.read(addr, reg, n)` returns a string of `n` bytes, or nil. Pass nil as `reg` to read without a register.
+  - `i2c.write(addr, byte, ...)` returns true when the chip acknowledges.
+- **Autostart:** open the app once from the system menu (Lua Apps) and allow its permissions. From then on, `autostart = true` starts it at every boot.
+- **Running in the background:** an app with no window keeps running while it has a timer.
+- **When the app stops:** its channels go "off".
+
+### A built-in C driver
+
+For a chip that needs speed or a lot of code, add a driver to the firmware, next to the existing ones in `firmware/main/`. `sensors.c` (the BMP390) is the simplest to copy, and `air.c` shows two more chips on the same bus.
+1. Add the chip to the bus that `sensors_i2c_bus()` returns, with `i2c_master_bus_add_device`.
+2. Create its channels with `tsdb_channel(id, name, unit, source, decimals)`.
+3. Read it on a task, and call `tsdb_push(ch, now_ms, value)` for each reading.
+4. When the chip stops answering, call `tsdb_set_live(ch, false)`, then probe for it again from time to time.
+5. Start it from `sensors_start()`, and add the file to `firmware/main/CMakeLists.txt`.
+
+### Logging a sensor
+
+The **Data Logger** lists every channel, yours included, with its live value.
+1. Tick the channels to log. New sensors start unticked; only the first few built-in channels are ticked for you.
+2. Pick how often to log and where: internal storage or the microSD card.
+3. Press **Record**.
+
+Each recording is a new CSV file with one column per ticked channel, and the Logger's Folder button opens the folder. To set an alert, select a channel and enter an Above or Below threshold. From the USB console, `rec start [MS] [CHANNEL...]` logs the channels you name by id, such as `rec start 1000 tmp117.temp sht4x.rh`.
+
 ## Writing an app
 
 There are two ways in.
@@ -119,7 +227,8 @@ end, true)
 
 - **Permissions:** an app asks for the ones it lists the first time it runs, and its sandbox stops it from using any others.
 - **Isolation:** each app runs in its own Lua state, with a memory cap.
-- **Samples:** on first boot, Bench OS writes Hello, Blinker (GPIO), Serial Terminal (UART) and Pressure Trend (sensors) to `/data/apps/`. Start from those.
+- **Samples:** on first boot, Bench OS writes Hello, Blinker (GPIO), Serial Terminal (UART), Pressure Trend (sensors) and Temp & Humidity (I2C, [above](#a-lua-sensor-app)) to `/data/apps/`. Start from those.
+- **Autostart:** `autostart = true` in the manifest starts an app at boot, once its permissions have been allowed.
 
 ### A C app, built into the firmware
 

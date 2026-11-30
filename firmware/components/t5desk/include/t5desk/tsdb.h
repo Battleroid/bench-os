@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define TSDB_MAX_CH 32
+#define TSDB_MAX_CH 64   /* each ~70 KB of PSRAM, only once created: room for your own sensors */
 
 typedef struct {
     char id[32];        /* "bmp390.temp" */

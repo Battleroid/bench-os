@@ -157,9 +157,18 @@ bool plat_gpio_mode(int pin, int mode) { (void)mode; return plat_gpio_allowed(pi
 bool plat_gpio_write(int pin, bool level) { if (!plat_gpio_allowed(pin)) return false; s_pins[pin] = level; printf("GPIO %d = %d\n", pin, level); return true; }
 int plat_gpio_read(int pin) { return plat_gpio_allowed(pin) ? s_pins[pin] : -1; }
 int plat_i2c_scan(uint8_t *found, int max) { if (max > 0) found[0] = 0x77; return max > 0; }
-bool plat_i2c_write(uint8_t addr, const uint8_t *d, size_t n) { (void)d; (void)n; return addr == 0x77; }
+bool plat_i2c_write(uint8_t addr, const uint8_t *d, size_t n) { (void)d; (void)n; return addr == 0x77 || addr == 0x48 || addr == 0x44; }
 bool plat_i2c_read(uint8_t addr, const uint8_t *wr, size_t wn, uint8_t *rd, size_t rn)
 {
+    if (addr == 0x44) {                      /* an SHT4x: 22.5 °C, 45 % (CRC bytes not checked) */
+        static const uint8_t m[6] = { 0x62, 0xBE, 0, 0x68, 0x72, 0 };
+        for (size_t i = 0; i < rn; i++) rd[i] = i < 6 ? m[i] : 0;
+        return true;
+    }
+    if (addr == 0x48) {                      /* a TMP117-like chip: register 0 reads 0x0C80 (25.0 °C) */
+        for (size_t i = 0; i < rn; i++) rd[i] = i == 0 ? 0x0C : i == 1 ? 0x80 : 0;
+        return true;
+    }
     if (addr != 0x77) return false;
     for (size_t i = 0; i < rn; i++) rd[i] = (wn && wr[0] == 0x00 && i == 0) ? 0x60 : 0;   /* chip id */
     return true;

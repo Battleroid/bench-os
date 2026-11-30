@@ -99,6 +99,25 @@ static const sample_t SAMPLES[] = {
       "w:slider(100, 1000, period, function(v) period = v; restart() end)\n"
       "w:onclose(function() gpio.write(pin, 0) end)\n"
       "restart()\n" },
+    { "sht4x",
+      "name = \"Temp & Humidity\"\nversion = \"1.0\"\nicon = \"air\"\npermissions = [\"i2c\", \"sensors\"]\n"
+      "autostart = true      # starts at boot (once you've allowed it), so the Data Logger can log it\n",
+      "-- Temp & Humidity: a Sensirion SHT4x (SHT40, SHT41, SHT45; Adafruit's STEMMA QT boards) on the\n"
+      "-- backpack's I2C bus, as two sensor channels. A template for your own sensor: read the chip,\n"
+      "-- push the values. No window: it runs in the background, and autostart in manifest.toml starts\n"
+      "-- it at boot. The channels show up in Dashboards, the Data Logger, alerts and Web Sharing.\n"
+      "local ADDR = 0x44\n"
+      "sensors.channel(\"sht4x.temp\", \"SHT4x temp\", \"\xc2\xb0""C\", 2)       -- id, name, unit, decimals\n"
+      "sensors.channel(\"sht4x.rh\", \"SHT4x humidity\", \"%\", 1)\n"
+      "local function u16(s, i) return s:byte(i) * 256 + s:byte(i + 1) end\n"
+      "timer.every(2000, function()\n"
+      "  if not i2c.write(ADDR, 0xFD) then return end    -- measure, high precision (not there: try again later)\n"
+      "  sleep(10)\n"
+      "  local d = i2c.read(ADDR, nil, 6)                 -- temperature, CRC, humidity, CRC\n"
+      "  if not d or #d < 6 then return end\n"
+      "  sensors.push(\"sht4x.temp\", -45 + 175 * u16(d, 1) / 65535)\n"
+      "  sensors.push(\"sht4x.rh\", math.max(0, math.min(100, -6 + 125 * u16(d, 4) / 65535)))\n"
+      "end)\n", NULL, 0 },
     { "pressure-trend",
       "name = \"Pressure Trend\"\nversion = \"1.0\"\nicon = \"lua\"\npermissions = [\"sensors\"]\n",
       "-- Pressure Trend: how fast the BMP390's pressure is changing, in hPa per hour.\n"

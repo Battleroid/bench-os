@@ -47,7 +47,8 @@ cmake -S sim -B ~/t5sim-build && cmake --build ~/t5sim-build -j8
 ```
 
 **Scripts:**
-- Script commands are documented at the top of `sim/sim_main.c`: wait, tap, dtap, press, move, release, drag, key, type, shot, open, rm, probe, rec, scale. Coordinates are screen pixels, as on the device.
+- Script commands are documented at the top of `sim/sim_main.c`: wait, tap, dtap, press, move, release, drag, key, type, shot, open, launch, writefile, rm, probe, rec, scale, icons. Coordinates are screen pixels, as on the device.
+- The sim's I2C bus fakes a BMP390 (0x77), a TMP117 (0x48) and an SHT4x (0x44) in `plat_sim.c`; `sensorfile.txt` and `luasensor.txt` use them.
 - `sim/root/` is the sim's filesystem. It is gitignored, and state persists between scripts, so a script that changes saved state (for example `/data/desktop.txt`) should `rm` it at the end.
 
 **Regression:** run every `sim/scripts/*.txt`. Each should exit 0, and its output should contain no `[Error]`, `assert` or segfault lines. LVGL's `invalid magic` errors mean a freed image or draw buffer is still referenced.
@@ -65,7 +66,7 @@ The USB-Serial-JTAG console (COM5, 115200) is the test harness. Drive it from a 
 - `frames`: recent frames with their render times and redrawn areas.
 - `windows`, `tasks`, `sensors`.
 - `tap X Y [double]`, `drag X1 Y1 X2 Y2 [STEPS] [MS]`, `chord KEY`, `gamekey KEY`.
-- `open APP`, `set KEY [VALUE]`, `ls`, `head`.
+- `open APP`, `set KEY [VALUE]`, `ls`, `head`, `rm`.
 - `web start|stop`, `maps …`, `ble [on|off|trace]`, `disk [SECONDS]`.
 - `shot`, read by `tools/shot.py OUT.png`.
 
@@ -96,6 +97,7 @@ The USB-Serial-JTAG console (COM5, 115200) is the test harness. Drive it from a 
 **Demand-driven sensors:**
 - Expensive sensors (the thermal camera, the mic) run only while a chart, the recorder or an alert uses their channel (`tsdb_touch` / `tsdb_seen`).
 - `plat_exclusive()` (full-screen games) pauses sensors, logging and alerts.
+- User sensors come in three ways, all publishing to tsdb: `sensorfile.c` (TOML files in `/data/sensors/` and `/sd/sensors/`), Lua apps with `autostart = true` (`lrt_autostart`), and C drivers in `firmware/main/`. `app.c` starts the first two 3 s after boot. Each channel takes about 70 KB of PSRAM, up to `TSDB_MAX_CH` (64).
 
 **Display:** video, camera and Doom frames go through `t5_plane`, where the PPA scales straight into the framebuffer. The fast path needs the plane on `lv_screen_active()`, wholly on screen and opaque.
 

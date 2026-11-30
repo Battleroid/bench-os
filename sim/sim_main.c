@@ -4,6 +4,8 @@
 //   wait MS | tap X Y | press X Y | move X Y | release | drag X1 Y1 X2 Y2 [STEPS]
 //   key NAME|CHAR [ctrl|shift|sym] | type TEXT | shot NAME | open APP_ID | scale 0|1|2
 //   rec start [INTERVAL_MS] | rec stop   (data recorder; prints its status)
+//   launch /data/apps/NAME (a Lua app) | dtap X Y | probe | icons (an icon sheet)
+//   writefile PATH LINE|LINE|... (a file under sim/root) | rm PATH
 //   # comment
 #include <stdint.h>
 #include <unistd.h>
@@ -172,6 +174,20 @@ int main(int argc, char **argv)
                 lv_obj_set_pos(l, x + 8, y + 80);
             }
             run_ms(300);
+        }
+        else if (!strcmp(cmd, "writefile")) {      /* writefile PATH LINE|LINE|...: a file under sim/root */
+            char path[128] = "", r[256];
+            const char *sp = strchr(rest, ' ');
+            if (sp) {
+                snprintf(path, sizeof path, "%.*s", (int)(sp - rest), rest);
+                plat_path(path, r, sizeof r);
+                char dir[256];
+                snprintf(dir, sizeof dir, "%s", r);             /* plat_mkdir here takes the host path */
+                char *sl = strrchr(dir, '/');
+                if (sl) { *sl = 0; plat_mkdir(dir); }
+                FILE *wf = fopen(r, "w");
+                if (wf) { for (const char *c = sp + 1; *c; c++) fputc(*c == '|' ? '\n' : *c, wf); fputc('\n', wf); fclose(wf); }
+            }
         }
         else if (!strcmp(cmd, "rm")) { char r[256]; plat_path(rest, r, sizeof r); remove(r); }
         else if (!strcmp(cmd, "tap") && sscanf(rest, "%d %d", &x1, &y1) == 2) {

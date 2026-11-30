@@ -1,0 +1,14 @@
+# A Lua sensor app (the Temp & Humidity sample, a fake SHT4x at 0x44): its channels show up, unticked, in the Data Logger
+wait 1800
+launch /data/apps/sht4x
+wait 600
+shot ls01-perm
+key enter
+wait 5000
+open recorder
+wait 800
+drag 300 600 300 160 10
+drag 300 600 300 160 10
+drag 300 600 300 160 10
+wait 300
+shot ls02-logger-end

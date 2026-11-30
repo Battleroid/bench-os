@@ -1,0 +1,12 @@
+# A sensor file (/data/sensors/*.toml): the chip shows up as a channel, unticked in the Data Logger
+writefile /data/sensors/tmp117.toml name = "TMP117"|address = 0x48|interval_ms = 500||[[reading]]|id = "tmp117.temp"|name = "Board temp"|unit = "C"|register = 0x00|bytes = 2|format = "s16be"|scale = 0.0078125|decimals = 2
+wait 5000
+open recorder
+wait 800
+shot sf01-logger
+drag 300 600 300 160 10
+drag 300 600 300 160 10
+drag 300 600 300 160 10
+wait 300
+shot sf02-logger-end
+rm /data/sensors/tmp117.toml
