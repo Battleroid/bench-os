@@ -474,6 +474,7 @@ static int cmd_wifi(int argc, char **argv)
     } else if (!strcmp(op, "join") && argc > 2) t5_wifi_connect(argv[2], NULL, false);
     else if (!strcmp(op, "forget") && argc > 2) t5_wifi_forget(argv[2]);
     else if (!strcmp(op, "leave")) t5_wifi_disconnect();
+    else if (!strcmp(op, "hotspot") && argc > 2) t5_wifi_hotspot(!strcmp(argv[2], "on"));
     else if (!strcmp(op, "sealtest")) {           /* the sealing saved networks rely on: a round trip */
         uint8_t in[200], sealed[200 + T5_SECRET_OVERHEAD], out[200];
         for (int i = 0; i < 200; i++) in[i] = (uint8_t)(i * 7 + 3);
@@ -483,11 +484,15 @@ static int cmd_wifi(int argc, char **argv)
         printf("SEALTEST seal=%d open=%d len=%u match=%d\n", (int)a, (int)b, (unsigned)m, b == T5_OK && m == sizeof in && !memcmp(in, out, m));
         return 0;
     }
-    else if (strcmp(op, "status")) { printf("usage: wifi [status|on|off|scan|list|join SSID|forget SSID|leave]\n"); return 1; }
+    else if (strcmp(op, "status")) { printf("usage: wifi [status|on|off|scan|list|join SSID|forget SSID|leave|hotspot on|off]\n"); return 1; }
     t5_wifi_status_t st;
     t5_wifi_status(&st);
     printf("WIFI %s enabled=%d ssid='%s' ip=%u.%u.%u.%u rssi=%d c6=%s ntp=%d err='%s'\n", t5_wifi_state_name(st.state), st.enabled,
            st.ssid, st.ip[0], st.ip[1], st.ip[2], st.ip[3], st.rssi, st.c6_version, st.time_synced, st.last_error);
+    t5_wifi_hotspot_t hs;
+    t5_wifi_hotspot_status(&hs);                      /* never the password */
+    printf("HOTSPOT on=%d up=%d ssid='%s' ip=%u.%u.%u.%u clients=%d\n", hs.on, hs.up, hs.ssid, hs.ip[0], hs.ip[1], hs.ip[2], hs.ip[3], hs.clients);
+    memset(hs.pass, 0, sizeof hs.pass);
     return 0;
 }
 /* tasks: each task's stack, where it lives (internal RAM or PSRAM) and how much it never used */

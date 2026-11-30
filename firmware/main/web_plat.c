@@ -260,8 +260,11 @@ bool plat_web_start(bool files, bool metrics, char *err, size_t n)
     if (s_srv) return true;
     plat_wifi_status_t ws;
     plat_wifi_status(&ws);
-    if (ws.state != PW_CONNECTED) { snprintf(err, n, "Join a Wi-Fi network first (the Network control panel)."); return false; }
-    httpd_config_t c = HTTPD_DEFAULT_CONFIG();
+    plat_hotspot_t hs;
+    plat_hotspot_status(&hs);
+    memset(hs.pass, 0, sizeof hs.pass);
+    if (ws.state != PW_CONNECTED && !hs.on) { snprintf(err, n, "Join a Wi-Fi network (the Network control panel), or share on the Tab5's own network."); return false; }
+    httpd_config_t c = HTTPD_DEFAULT_CONFIG();       /* every interface: the joined network and the hotspot */
     c.uri_match_fn = httpd_uri_match_wildcard;
     c.max_open_sockets = 4;
     c.lru_purge_enable = true;
@@ -293,4 +296,8 @@ void plat_web_status(plat_web_status_t *s)
     plat_wifi_status_t ws;
     plat_wifi_status(&ws);
     if (ws.state == PW_CONNECTED) snprintf(s->ip, sizeof s->ip, "%s", ws.ip);
+    plat_hotspot_t hs;
+    plat_hotspot_status(&hs);
+    memset(hs.pass, 0, sizeof hs.pass);
+    snprintf(s->hotspot_ip, sizeof s->hotspot_ip, "%s", hs.ip);
 }

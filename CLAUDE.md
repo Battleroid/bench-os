@@ -115,6 +115,7 @@ The USB-Serial-JTAG console (COM5, 115200) is the test harness. Drive it from a 
 - **USB-C disk mode** (`t5_usb/usbc.c`) swaps the full-speed PHY from USB-Serial-JTAG to TinyUSB mass storage. The log line written right after the PHY returns is load-bearing: diverting logs then leaves the console dead until a hard reset.
 - **C6 Wi-Fi/BT coprocessor:** it runs ESP-Hosted 1.4.1 while the host side is 3.1. It doesn't answer 3.x's Bluetooth controller RPCs, so `ble_bridge.c` sets `bring_up_controller = false`.
 - **Bluetooth pairing** uses legacy passkey: Secure Connections fails its DHKey check under IDF 6.1.
+- **The hotspot** (`t5_wifi_hotspot`, `wifi hotspot on|off` on the console) runs the C6 in APSTA mode, which the 1.4.1 firmware supports. It isn't `PW_CONNECTED`: that still means a joined network with internet. Never log or print its password.
 
 ## Rules for this repository
 

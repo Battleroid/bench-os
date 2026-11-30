@@ -46,7 +46,7 @@ Every reading goes into a time-series store that feeds:
 **Files and sharing**
 - **Files** browses the internal storage, the microSD card and USB drives.
 - **USB disk mode** turns the card into a drive on the computer at the USB-C port.
-- **Web Sharing** serves the card's files and the live readings as a web page and JSON over Wi-Fi.
+- **Web Sharing** serves the card's files and the live readings as a web page and JSON over Wi-Fi. It shares on the Wi-Fi network the Tab5 has joined, or on a network of the Tab5's own (a WPA2 hotspot whose name and password it shows) for when there's no router around.
 
 **Apps**
 - Dashboards, Data Logger, Thermal Camera, Air Quality, Motion and Sound Meter.

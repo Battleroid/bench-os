@@ -1,4 +1,4 @@
-/* Wi-Fi station through the ESP32-C6 (see wifi.h). The C6 bring-up (rail, esp_hosted link,
+/* Wi-Fi through the ESP32-C6, a station and a hotspot (see wifi.h). The C6 bring-up (rail, esp_hosted link,
  * then the Wi-Fi driver) and the join settings follow tab5os t5_net/net.c (Apache-2.0). */
 #include <stdio.h>
 #include <string.h>
@@ -9,6 +9,8 @@
 #include "esp_hosted_misc.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
+#include "esp_mac.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -29,6 +31,9 @@ static const char *TAG = "t5.wifi";
 #define NVS_NS "t5wifi"
 #define NVS_KEY "cfg"
 #define CFG_MAGIC 0x57494631u          /* "WIF1" */
+#define AP_KEY "ap"
+#define AP_MAGIC 0x57415031u           /* "WAP1" */
+#define AP_RESCAN_MS 300000            /* hotspot up, not joined: scans take the radio away from its clients, so seldom */
 #define POWER_SETTLE_MS 100            /* C6 rail up before the link starts */
 #define POWER_OFF_MS 200
 #define START_RETRY_MS 15000
@@ -43,7 +48,8 @@ typedef struct {
 } cfg_t;
 
 enum { M_ENABLE, M_SCAN, M_CONNECT, M_DISCONNECT, M_FORGET,
-       EV_STA_START, EV_CONNECTED, EV_DISCONNECTED, EV_SCAN_DONE, EV_GOT_IP, EV_LINK_DOWN, EV_SNTP };
+       EV_STA_START, EV_CONNECTED, EV_DISCONNECTED, EV_SCAN_DONE, EV_GOT_IP, EV_LINK_DOWN, EV_SNTP,
+       M_AP, EV_AP_START, EV_AP_STOP, EV_AP_JOIN, EV_AP_LEAVE };
 typedef struct {
     int type;
     int32_t arg;
@@ -62,7 +68,9 @@ static t5_wifi_ap_t s_scan[T5_WIFI_MAX_SCAN];
 static int s_nscan;
 static bool s_scanning, s_scan_auto;
 static bool s_hosted_up, s_wifi_up, s_sntp_started;
-static esp_netif_t *s_netif;
+static esp_netif_t *s_netif, *s_ap_netif;
+static t5_wifi_hotspot_t s_ap;               /* locked */
+static bool s_ap_powered;                    /* the C6 is on only for the hotspot */
 static bool s_auto = true;
 static char s_target[T5_WIFI_SSID_LEN];
 static char s_pending_pass[T5_WIFI_PASS_LEN];
@@ -147,6 +155,67 @@ static void cfg_put(const char *ssid, const char *pass)
     cfg_save();
 }
 
+/* ---- the hotspot's name and password: made once, the password sealed like saved networks ---- */
+static void ap_identity(void)
+{
+    if (s_ap.ssid[0]) return;
+    uint8_t mac[6] = {0};
+    esp_efuse_mac_get_default(mac);
+    char ssid[T5_WIFI_SSID_LEN], pass[T5_WIFI_PASS_LEN] = "";
+    snprintf(ssid, sizeof ssid, "Bench OS %02X%02X", mac[4], mac[5]);
+    struct { uint32_t magic; char pass[T5_WIFI_PASS_LEN]; } c = {0};
+    nvs_handle_t h;
+    size_t len = 0, n = 0;
+    uint8_t *blob = NULL;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_get_blob(h, AP_KEY, NULL, &len) == ESP_OK && len) blob = malloc(len);
+        if (blob && nvs_get_blob(h, AP_KEY, blob, &len) != ESP_OK) len = 0;
+        nvs_close(h);
+    }
+    if (blob && t5_secret_open(blob, len, &c, sizeof c, &n) == T5_OK && n == sizeof c && c.magic == AP_MAGIC && strlen(c.pass) >= 8)
+        scpy(pass, sizeof pass, c.pass);
+    if (blob) { wipe(blob, len); free(blob); }
+    if (!pass[0]) {                                   /* the first time: 12 letters and digits, none easy to mix up */
+        static const char A[] = "abcdefghjkmnpqrstuvwxyz23456789";
+        for (int i = 0; i < 12; i++) pass[i] = A[esp_random() % (sizeof A - 1)];
+        pass[12] = 0;
+        c.magic = AP_MAGIC;
+        scpy(c.pass, sizeof c.pass, pass);
+        size_t cap = sizeof c + T5_SECRET_OVERHEAD;
+        uint8_t *sealed = malloc(cap);
+        if (sealed && t5_secret_seal(&c, sizeof c, sealed, cap, &n) == T5_OK && nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+            if (nvs_set_blob(h, AP_KEY, sealed, n) == ESP_OK) nvs_commit(h);
+            nvs_close(h);
+        }
+        if (sealed) { wipe(sealed, cap); free(sealed); }
+    }
+    wipe(&c, sizeof c);
+    lock();
+    scpy(s_ap.ssid, sizeof s_ap.ssid, ssid);
+    scpy(s_ap.pass, sizeof s_ap.pass, pass);
+    unlock();
+    wipe(pass, sizeof pass);
+}
+/* the AP's settings; the mode must include the AP already */
+static bool ap_config(void)
+{
+    if (!s_ap_netif) s_ap_netif = esp_netif_create_default_wifi_ap();
+    ap_identity();
+    wifi_config_t wc = {0};
+    size_t sl = strlen(s_ap.ssid);
+    memcpy(wc.ap.ssid, s_ap.ssid, sl);
+    wc.ap.ssid_len = (uint8_t)sl;
+    memcpy(wc.ap.password, s_ap.pass, strnlen(s_ap.pass, sizeof wc.ap.password));
+    wc.ap.channel = 6;                                /* joined to a network as well: its channel instead */
+    wc.ap.max_connection = T5_WIFI_AP_MAX;
+    wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    wc.ap.pmf_cfg.capable = true;
+    bool ok = esp_wifi_set_config(WIFI_IF_AP, &wc) == ESP_OK;
+    wipe(&wc, sizeof wc);
+    if (!ok) T5_LOGE(TAG, "the hotspot's settings were refused");
+    return ok;
+}
+
 /* ---- IDF events -> the wifi task ------------------------------------------------------------ */
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -157,6 +226,10 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         else if (id == WIFI_EVENT_STA_CONNECTED) m.type = EV_CONNECTED;
         else if (id == WIFI_EVENT_STA_DISCONNECTED) { m.type = EV_DISCONNECTED; m.arg = ((wifi_event_sta_disconnected_t *)data)->reason; }
         else if (id == WIFI_EVENT_SCAN_DONE) m.type = EV_SCAN_DONE;
+        else if (id == WIFI_EVENT_AP_START) m.type = EV_AP_START;
+        else if (id == WIFI_EVENT_AP_STOP) m.type = EV_AP_STOP;
+        else if (id == WIFI_EVENT_AP_STACONNECTED) m.type = EV_AP_JOIN;
+        else if (id == WIFI_EVENT_AP_STADISCONNECTED) m.type = EV_AP_LEAVE;
         else return;
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         m.type = EV_GOT_IP;
@@ -196,6 +269,9 @@ static void power_down(void)
     s_st.ssid[0] = 0;
     s_st.rssi = 0;
     s_st.time_synced = false;
+    s_ap.up = false;
+    s_ap.clients = 0;
+    memset(s_ap.ip, 0, sizeof s_ap.ip);
     unlock();
 }
 static void start_scan(bool for_auto)
@@ -223,7 +299,8 @@ static bool power_up(void)
         wifi_init_config_t wc = WIFI_INIT_CONFIG_DEFAULT();
         if (esp_wifi_init(&wc) != ESP_OK) return false;
         esp_wifi_set_storage(WIFI_STORAGE_RAM);       /* passwords live in our sealed NVS, not the C6's */
-        esp_wifi_set_mode(WIFI_MODE_STA);
+        esp_wifi_set_mode(s_ap.on ? WIFI_MODE_APSTA : WIFI_MODE_STA);
+        if (s_ap.on) ap_config();
         if (esp_wifi_start() != ESP_OK) { esp_wifi_deinit(); return false; }
         s_wifi_up = true;
     }
@@ -382,16 +459,19 @@ static void handle(msg_t *m)
     switch (m->type) {
     case M_ENABLE:
         if (m->arg && !s_hosted_up) { s_auto = true; start(); }
-        else if (!m->arg) { power_down(); set_state(T5_WIFI_OFF); s_next_start = s_next_scan = s_next_join = 0; }
+        else if (m->arg && !s_auto) { s_auto = true; s_ap_powered = false; if (s_cfg.n) start_scan(true); }   /* up for the hotspot only, till now */
+        else if (!m->arg) { power_down(); set_state(T5_WIFI_OFF); s_next_start = s_next_scan = s_next_join = 0; lock(); s_ap.on = false; unlock(); s_ap_powered = false; }
         if ((bool)m->arg == (bool)s_cfg.disabled) { s_cfg.disabled = !m->arg; cfg_save(); }
         lock(); s_st.enabled = m->arg; unlock();
         break;
     case M_SCAN:                                  /* also wakes a C6 left off for lack of saved networks */
+        s_ap_powered = false;
         if (!s_hosted_up && !s_cfg.disabled) start();
         if (s_wifi_up) start_scan(false);
         break;
     case M_CONNECT: {
         s_auto = true;
+        s_ap_powered = false;
         s_tries = 0;
         const char *pass;
         int i = cfg_find(m->ssid);
@@ -438,9 +518,44 @@ static void handle(msg_t *m)
             T5_LOGW(TAG, "C6 link down: restarting it");
             power_down();
             vTaskDelay(pdMS_TO_TICKS(POWER_OFF_MS));
-            if (!s_cfg.disabled) start();
+            if (!s_cfg.disabled || s_ap.on) start();            /* the hotspot comes back with it */
         }
         break;
+    case M_AP:
+        if (m->arg && !s_ap.on) {
+            lock(); s_ap.on = true; unlock();
+            if (!s_hosted_up) {
+                s_ap_powered = true;
+                s_auto = !s_cfg.disabled;
+                start();                                        /* power_up starts the AP too */
+            } else if (s_wifi_up) {
+                if (esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK || !ap_config()) T5_LOGE(TAG, "the hotspot didn't start");
+            }
+        } else if (!m->arg && s_ap.on) {
+            lock(); s_ap.on = false; unlock();
+            t5_wifi_state_t st = s_st.state;
+            if (s_ap_powered && st != T5_WIFI_CONNECTED && st != T5_WIFI_CONNECTING) {
+                power_down();                                   /* it was on only for the hotspot */
+                set_state(T5_WIFI_OFF);
+                s_next_start = s_next_scan = s_next_join = 0;
+            } else if (s_wifi_up) {
+                esp_wifi_set_mode(WIFI_MODE_STA);
+                lock(); s_ap.up = false; s_ap.clients = 0; memset(s_ap.ip, 0, 4); unlock();
+                if (s_auto && s_cfg.n && st == T5_WIFI_IDLE) s_next_scan = now_ms() + 1000;
+            }
+            s_ap_powered = false;
+        }
+        break;
+    case EV_AP_START: {
+        esp_netif_ip_info_t ip = {0};
+        if (s_ap_netif) esp_netif_get_ip_info(s_ap_netif, &ip);
+        lock(); s_ap.up = true; memcpy(s_ap.ip, &ip.ip.addr, 4); unlock();
+        T5_LOGI(TAG, "hotspot '%s' up, %u.%u.%u.%u", s_ap.ssid, s_ap.ip[0], s_ap.ip[1], s_ap.ip[2], s_ap.ip[3]);   /* never the password */
+        break;
+    }
+    case EV_AP_STOP: lock(); s_ap.up = false; s_ap.clients = 0; unlock(); break;
+    case EV_AP_JOIN: lock(); if (s_ap.clients < T5_WIFI_AP_MAX) s_ap.clients++; unlock(); break;
+    case EV_AP_LEAVE: lock(); if (s_ap.clients > 0) s_ap.clients--; unlock(); break;
     case EV_SNTP:
         if (m->arg > 1700000000) {
             t5_time_set((time_t)m->arg, T5_TIME_SRC_NTP);
@@ -462,13 +577,19 @@ static void wifi_task(void *arg)
     for (;;) {
         msg_t m;
         if (xQueueReceive(s_q, &m, pdMS_TO_TICKS(1000)) == pdTRUE) handle(&m);
-        if (due(s_next_start) && !s_cfg.disabled && !s_hosted_up) start();
+        if (due(s_next_start) && (!s_cfg.disabled || s_ap.on) && !s_hosted_up) start();
         if (due(s_next_join)) {
             s_next_join = 0;
             int i = cfg_find(s_target);
             if (i >= 0 && s_st.state == T5_WIFI_IDLE) join_saved(i);
         }
-        if (due(s_next_scan)) { s_next_scan = 0; if (s_st.state == T5_WIFI_IDLE) start_scan(true); }
+        if (due(s_next_scan)) {
+            s_next_scan = 0;
+            static uint32_t ap_scanned;                          /* the hotspot's clients lose the radio while it scans */
+            if (s_st.state == T5_WIFI_IDLE && s_ap.up && ap_scanned && now_ms() - ap_scanned < AP_RESCAN_MS)
+                s_next_scan = ap_scanned + AP_RESCAN_MS;
+            else if (s_st.state == T5_WIFI_IDLE) { if (s_ap.up) ap_scanned = now_ms(); start_scan(true); }
+        }
         if (s_st.state == T5_WIFI_CONNECTED) {              /* signal strength, now and then */
             static uint32_t next_rssi;
             if (due(next_rssi) || !next_rssi) {
@@ -547,4 +668,10 @@ int t5_wifi_saved(char (*ssids)[T5_WIFI_SSID_LEN], int max)
     for (int i = 0; i < n; i++) scpy(ssids[i], T5_WIFI_SSID_LEN, s_cfg.e[i].ssid);
     unlock();
     return n;
+}
+t5_err_t t5_wifi_hotspot(bool on) { msg_t m = { .type = M_AP, .arg = on }; return post(&m); }
+void t5_wifi_hotspot_status(t5_wifi_hotspot_t *out)
+{
+    if (!s_mtx) { memset(out, 0, sizeof *out); return; }
+    lock(); *out = s_ap; unlock();
 }

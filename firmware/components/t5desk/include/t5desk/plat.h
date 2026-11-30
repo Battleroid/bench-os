@@ -65,10 +65,15 @@ typedef struct {
 } plat_wifi_status_t;
 typedef struct { char ssid[33]; int rssi; bool secured, saved; } plat_wifi_ap_t;
 void plat_wifi_status(plat_wifi_status_t *s);
-/* Web Sharing (web_plat.c): a read-only web server on the Wi-Fi network for the card's files and
- * the readings. start: false with err when not on Wi-Fi or it couldn't start; calling it again
- * while running changes what's shared. */
-typedef struct { bool running, files, metrics; uint32_t requests; char ip[16]; } plat_web_status_t;
+/* The hotspot: a Wi-Fi network of the Tab5's own (WPA2), for Web Sharing with no router around.
+ * It isn't a connection to the internet: PW_CONNECTED still means a joined network. */
+typedef struct { bool on, up; int clients; char ssid[33], pass[65], ip[16]; } plat_hotspot_t;
+void plat_hotspot(bool on);
+void plat_hotspot_status(plat_hotspot_t *s);   /* pass is for the screen only: never log it */
+/* Web Sharing (web_plat.c): a read-only web server for the card's files and the readings, on the
+ * joined Wi-Fi network and on the hotspot. start: false with err when there's neither or it
+ * couldn't start; calling it again while running changes what's shared. */
+typedef struct { bool running, files, metrics; uint32_t requests; char ip[16], hotspot_ip[16]; } plat_web_status_t;
 bool plat_web_start(bool files, bool metrics, char *err, size_t n);
 void plat_web_stop(void);
 void plat_web_status(plat_web_status_t *s);

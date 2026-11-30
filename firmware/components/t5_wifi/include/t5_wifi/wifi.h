@@ -1,9 +1,10 @@
 /* Wi-Fi through the Tab5's ESP32-C6 (esp_hosted over SDIO), for Bench OS.
  *
- * A small station-only take on tab5os's t5_net (Apache-2.0): power the C6, bring the link up,
- * scan, join, remember networks (sealed with this chip's key, t5_storage/secret.h), rejoin
- * them, and set the clock from SNTP once connected. No Bluetooth, sockets API or C6 updates.
- * Every call is safe from any task; the work happens on the wifi task.
+ * A small take on tab5os's t5_net (Apache-2.0): power the C6, bring the link up, scan, join,
+ * remember networks (sealed with this chip's key, t5_storage/secret.h), rejoin them, and set the
+ * clock from SNTP once connected. It can also run a hotspot, a network of the Tab5's own (WPA2,
+ * with a random password made once and kept sealed), alongside the station. No Bluetooth,
+ * sockets API or C6 updates. Every call is safe from any task; the work happens on the wifi task.
  */
 #pragma once
 #include <stdbool.h>
@@ -55,3 +56,17 @@ t5_err_t t5_wifi_disconnect(void);                  /* and no auto-join until th
 t5_err_t t5_wifi_forget(const char *ssid);
 int t5_wifi_saved(char (*ssids)[T5_WIFI_SSID_LEN], int max);
 const char *t5_wifi_state_name(t5_wifi_state_t s);
+
+/* The hotspot: the Tab5's own network, for Web Sharing away from any router. It powers the C6 if
+ * it's off, keeps a joined network joined, and isn't remembered across restarts. */
+#define T5_WIFI_AP_MAX 4                  /* clients: the web server's sockets */
+typedef struct {
+    bool on;                              /* asked for */
+    bool up;                              /* running */
+    int clients;
+    char ssid[T5_WIFI_SSID_LEN];          /* "Bench OS" and four hex digits of this Tab5's MAC */
+    char pass[T5_WIFI_PASS_LEN];          /* for showing on screen only: never log it */
+    uint8_t ip[4];
+} t5_wifi_hotspot_t;
+t5_err_t t5_wifi_hotspot(bool on);
+void t5_wifi_hotspot_status(t5_wifi_hotspot_t *out);

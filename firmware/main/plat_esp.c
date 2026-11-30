@@ -206,6 +206,20 @@ void plat_wifi_status(plat_wifi_status_t *s)
     snprintf(s->c6, sizeof s->c6, "%s", w.c6_version);
     s->rssi = w.rssi;
 }
+void plat_hotspot(bool on) { t5_wifi_hotspot(on); }
+void plat_hotspot_status(plat_hotspot_t *s)
+{
+    t5_wifi_hotspot_t h;
+    t5_wifi_hotspot_status(&h);
+    memset(s, 0, sizeof *s);
+    s->on = h.on;
+    s->up = h.up;
+    s->clients = h.clients;
+    snprintf(s->ssid, sizeof s->ssid, "%s", h.ssid);
+    snprintf(s->pass, sizeof s->pass, "%s", h.pass);
+    if (h.up) snprintf(s->ip, sizeof s->ip, "%u.%u.%u.%u", h.ip[0], h.ip[1], h.ip[2], h.ip[3]);
+    memset(h.pass, 0, sizeof h.pass);
+}
 void plat_wifi_enable(bool on) { t5_wifi_enable(on); }
 void plat_wifi_scan(void) { t5_wifi_scan(); }
 bool plat_wifi_scanning(void) { return t5_wifi_scanning(); }

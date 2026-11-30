@@ -1,0 +1,20 @@
+# Web Sharing on the Tab5's own network (the hotspot; made-up name and password in the sim)
+wait 1800
+open web
+wait 500
+shot h01-wifi-off
+press 465 296
+wait 300
+shot h02-popup
+move 470 338
+release
+wait 400
+shot h03-own-off
+tap 707 608
+wait 300
+shot h04-starting
+wait 2000
+shot h05-own-on
+tap 707 608
+wait 400
+shot h06-stopped

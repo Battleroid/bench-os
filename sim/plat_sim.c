@@ -456,7 +456,31 @@ bool plat_web_start(bool files, bool metrics, char *err, size_t n)
     return true;
 }
 void plat_web_stop(void) { s_web.running = false; }
-void plat_web_status(plat_web_status_t *s) { *s = s_web; if (!s->running) s->ip[0] = 0; s->requests = s_web.running ? 3 : 0; }
+/* The hotspot: up a second and a half after it's asked for, with one phone on it. Made-up name
+ * and password. */
+static struct { bool on; uint32_t up_at; } s_hs;
+void plat_hotspot(bool on) { if (on != s_hs.on) { s_hs.on = on; s_hs.up_at = on ? sim_ms() + 1500 : 0; } }
+void plat_hotspot_status(plat_hotspot_t *s)
+{
+    memset(s, 0, sizeof *s);
+    s->on = s_hs.on;
+    s->up = s_hs.on && sim_ms() >= s_hs.up_at;
+    snprintf(s->ssid, sizeof s->ssid, "Bench OS 1A2B");
+    snprintf(s->pass, sizeof s->pass, "sim7hotspot4");
+    if (s->up) { snprintf(s->ip, sizeof s->ip, "192.168.4.1"); s->clients = 1; }
+}
+void plat_web_status(plat_web_status_t *s)
+{
+    *s = s_web;
+    if (!s->running) s->ip[0] = 0;
+    s->requests = s_web.running ? 3 : 0;
+    plat_wifi_status_t ws;
+    plat_wifi_status(&ws);
+    if (ws.state != PW_CONNECTED) s->ip[0] = 0;
+    plat_hotspot_t hs;
+    plat_hotspot_status(&hs);
+    snprintf(s->hotspot_ip, sizeof s->hotspot_ip, "%s", hs.ip);
+}
 
 /* Map downloads: the simulator only pretends, a few tiles a step */
 static plat_map_status_t s_maps;
