@@ -1039,56 +1039,76 @@ static void strip_rec_changed(void)
     if (rec_active()) lv_obj_remove_flag(s_strip_rec_dot, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(s_strip_rec_dot, LV_OBJ_FLAG_HIDDEN);
 }
 
+/* The handle, as pixel art (one character a point): a square tab whose outer end has both corners
+ * cut at 45 degrees, bevelled, with three grip ridges. K outline, W highlight, G face, D shadow,
+ * R/L a ridge's dark and light sides, . clear. Drawn point by point onto whole pixels, so the
+ * chamfers stay crisp at any scale. */
+#define HANDLE_W 16
+static const char *const HANDLE[STRIP_PT] = {
+    "KKKKKKKKKKKK....",
+    "WWWWWWWWWWWWK...",
+    "GGGGGGGGGGGGDK..",
+    "GGGGGGGGGGGGGDK.",
+    "GGGGGGGGGGGGGGDK",
+    "GGGGRLGRLGRLGGDK",
+    "GGGGRLGRLGRLGGDK",
+    "GGGGRLGRLGRLGGDK",
+    "GGGGRLGRLGRLGGDK",
+    "GGGGRLGRLGRLGGDK",
+    "GGGGRLGRLGRLGGDK",
+    "GGGGRLGRLGRLGGDK",
+    "GGGGRLGRLGRLGGDK",
+    "GGGGRLGRLGRLGGDK",
+    "GGGGRLGRLGRLGGDK",
+    "GGGGGGGGGGGGGGDK",
+    "GGGGGGGGGGGGGDK.",
+    "GGGGGGGGGGGGDK..",
+    "DDDDDDDDDDDDK...",
+    "KKKKKKKKKKKK....",
+};
+_Static_assert(STRIP_PT == 20, "HANDLE has a row per point of the strip's height");
+static lv_draw_buf_t *s_handle_img[2];      /* normal, pressed */
+static lv_draw_buf_t *handle_img(bool pressed)
+{
+    int w = PT(HANDLE_W), h = PT(STRIP_PT);
+    lv_draw_buf_t *old = s_handle_img[pressed];
+    if (old && (int)old->header.w == w && (int)old->header.h == h) return old;
+    if (old) { lv_image_cache_drop(old); lv_draw_buf_destroy(old); s_handle_img[pressed] = NULL; }   /* the scale changed */
+    lv_draw_buf_t *b = lv_draw_buf_create((uint32_t)w, (uint32_t)h, LV_COLOR_FORMAT_ARGB8888, LV_STRIDE_AUTO);
+    if (!b) return NULL;
+    for (int y = 0; y < STRIP_PT; y++)
+        for (int x = 0; x < HANDLE_W; x++) {
+            uint32_t c;
+            switch (HANDLE[y][x]) {
+            case 'K': c = 0xff000000u | C_INK; break;
+            case 'W': c = 0xff000000u | (pressed ? C_SH : C_HI); break;
+            case 'G': c = 0xff000000u | (pressed ? C_PRESS_BG : C_FACE); break;
+            case 'D': case 'R': c = 0xff000000u | (pressed ? 0x606060 : C_SH); break;
+            case 'L': c = 0xff000000u | (pressed ? 0xb0b0b0 : C_HI); break;
+            default: c = 0; break;
+            }
+            for (int py = PT(y); py < PT(y + 1); py++) {
+                uint32_t *row = (uint32_t *)(b->data + (size_t)py * b->header.stride);
+                for (int px = PT(x); px < PT(x + 1); px++) row[px] = c;
+            }
+        }
+    lv_draw_buf_flush_cache(b, NULL);
+    s_handle_img[pressed] = b;
+    return b;
+}
 static void handle_draw(lv_event_t *e)
 {
     lv_obj_t *o = lv_event_get_target_obj(e);
-    lv_layer_t *l = lv_event_get_layer(e);
+    lv_draw_buf_t *b = handle_img(lv_obj_has_state(o, LV_STATE_PRESSED));
+    if (!b) return;
     lv_area_t a;
     lv_obj_get_coords(o, &a);
-    int t = ui_hair(), cx = (a.x1 + a.x2) / 2 - PT(1);
-    lv_draw_rect_dsc_t d;
-    lv_draw_rect_dsc_init(&d);
-    d.bg_opa = LV_OPA_COVER;
-    /* the tab: square, with both corners of its outer end cut at 45 degrees, as Mac OS 9's was */
-    int c = PT(5), lw = ui_line();
-    d.bg_color = lv_color_hex(lv_obj_has_state(o, LV_STATE_PRESSED) ? C_PRESS_BG : 0xd6d6d6);
-    lv_area_t body = { a.x1, a.y1, a.x2 - c, a.y2 }, side = { a.x2 - c + 1, a.y1 + c, a.x2, a.y2 - c };
-    lv_draw_rect(l, &d, &body);
-    lv_draw_rect(l, &d, &side);
-    lv_draw_triangle_dsc_t tr;
-    lv_draw_triangle_dsc_init(&tr);
-    tr.color = d.bg_color;
-    tr.opa = LV_OPA_COVER;
-    tr.p[0].x = a.x2 - c; tr.p[0].y = a.y1;                     /* top corner */
-    tr.p[1].x = a.x2 + 1; tr.p[1].y = a.y1 + c + 1;
-    tr.p[2].x = a.x2 - c; tr.p[2].y = a.y1 + c + 1;
-    lv_draw_triangle(l, &tr);
-    tr.p[0].x = a.x2 - c; tr.p[0].y = a.y2 - c - 1;             /* bottom corner */
-    tr.p[1].x = a.x2 + 1; tr.p[1].y = a.y2 - c - 1;
-    tr.p[2].x = a.x2 - c; tr.p[2].y = a.y2 + 1;
-    lv_draw_triangle(l, &tr);
-    lv_draw_line_dsc_t ln;
-    lv_draw_line_dsc_init(&ln);
-    ln.color = lv_color_hex(C_INK);
-    ln.width = lw;
-    int r = a.x2 - lw / 2;
-    ln.p1.x = a.x1; ln.p1.y = a.y1 + lw / 2; ln.p2.x = a.x2 - c; ln.p2.y = a.y1 + lw / 2;               /* top */
-    lv_draw_line(l, &ln);
-    ln.p1.x = a.x2 - c; ln.p1.y = a.y1 + lw / 2; ln.p2.x = r; ln.p2.y = a.y1 + c;                       /* top chamfer */
-    lv_draw_line(l, &ln);
-    ln.p1.x = r; ln.p1.y = a.y1 + c; ln.p2.x = r; ln.p2.y = a.y2 - c;                                    /* the end */
-    lv_draw_line(l, &ln);
-    ln.p1.x = r; ln.p1.y = a.y2 - c; ln.p2.x = a.x2 - c; ln.p2.y = a.y2;                                 /* bottom chamfer */
-    lv_draw_line(l, &ln);
-    for (int k = -1; k <= 1; k++) {       /* three ridges */
-        int x = cx + k * 3 * t;
-        d.bg_color = lv_color_hex(C_SH);
-        lv_area_t r = { x, a.y1 + PT(5), x + t - 1, a.y2 - PT(5) };
-        lv_draw_rect(l, &d, &r);
-        d.bg_color = lv_color_hex(C_HI);
-        r.x1 += t; r.x2 += t;
-        lv_draw_rect(l, &d, &r);
-    }
+    a.x2 = a.x1 + (int32_t)b->header.w - 1;
+    a.y2 = a.y1 + (int32_t)b->header.h - 1;
+    lv_draw_image_dsc_t d;
+    lv_draw_image_dsc_init(&d);
+    d.src = b;
+    lv_draw_image(lv_event_get_layer(e), &d, &a);
 }
 static void strip_layout(void)
 {
