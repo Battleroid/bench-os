@@ -176,11 +176,17 @@ bool plat_jpeg_decode(const uint8_t *jpg, size_t len, uint16_t **rgb, int *w, in
     uint16_t aw, ah, rw, rh;                          /* the decoder writes whole 16-pixel blocks */
     if (t5_jpeg_size(jpg, len, &aw, &ah) != T5_OK || t5_jpeg_dims(jpg, len, &rw, &rh) != T5_OK) return false;
     if ((uint32_t)aw * ah > 3000u * 2000u) return false;
-    size_t bytes = (size_t)aw * ah * 2;
-    uint16_t *full = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
-    if (!full) return false;
+    /* straight into our buffer: t5_jpeg_decode would make its own copy of both the file and the
+     * picture, twice the PSRAM, which a phone photo (8 MB as RGB565) doesn't leave */
+    size_t bytes = ((size_t)aw * ah * 2 + 127) & ~(size_t)127;
+    uint16_t *full = t5_jpeg_alloc(bytes);
+    uint8_t *in = t5_jpeg_alloc(len);
+    if (!full || !in) { free(full); free(in); return false; }
+    memcpy(in, jpg, len);
     uint16_t ow, oh;
-    if (t5_jpeg_decode(jpg, len, full, bytes, &ow, &oh) != T5_OK) { heap_caps_free(full); return false; }
+    t5_err_t e = t5_jpeg_decode_dma(in, len, full, bytes, &ow, &oh);
+    free(in);
+    if (e != T5_OK) { free(full); return false; }
     if (aw != rw) for (int y = 0; y < rh; y++) memmove(full + (size_t)y * rw, full + (size_t)y * aw, (size_t)rw * 2);   /* drop the padding */
     *rgb = full; *w = rw; *h = rh;
     return true;
