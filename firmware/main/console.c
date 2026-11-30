@@ -638,6 +638,14 @@ static int cmd_open(int argc, char **argv)
     return 0;
 }
 
+/* elftest PATH [ARGS]: load an app ELF, run it, unload it (the loader's test) */
+int elfapp_test(const char *path, int argc, char **argv);
+static int cmd_elftest(int argc, char **argv)
+{
+    if (argc < 2) { printf("usage: elftest PATH [ARGS]\n"); return 1; }
+    return elfapp_test(argv[1], argc - 1, argv + 1) ? 1 : 0;
+}
+
 /* rm PATH: delete a file (test files sent with rx) */
 static int cmd_rm(int argc, char **argv)
 {
@@ -719,6 +727,7 @@ void console_start(void)
         { .command = "open", .help = "open an app: open APP [ARG]", .func = cmd_open },
         { .command = "head", .help = "print a file's first lines: head PATH [LINES]", .func = cmd_head },
         { .command = "rm", .help = "delete a file: rm PATH", .func = cmd_rm },
+        { .command = "elftest", .help = "load and run an app ELF once: elftest PATH [ARGS]", .func = cmd_elftest },
         { .command = "rec", .help = "data recorder: rec start [MS] [CH...] | rec stop | rec", .func = cmd_rec },
     };
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) esp_console_cmd_register(&cmds[i]);

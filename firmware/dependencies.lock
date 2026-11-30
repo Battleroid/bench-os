@@ -9,6 +9,29 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 0.5.3
+  espressif/elf_loader:
+    component_hash: fdd946751b18002ea8dffc1768ce835b78c5a8f36476e9cbbc59e527ff038be1
+    dependencies:
+    - name: espressif/cmake_utilities
+      registry_url: https://components.espressif.com
+      require: private
+      version: 0.*
+    - name: idf
+      require: private
+      version: '>=4.4.3'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32
+    - esp32s2
+    - esp32s3
+    - esp32s31
+    - esp32c5
+    - esp32c6
+    - esp32c61
+    - esp32p4
+    version: 2.1.0
   espressif/esp_cam_sensor:
     component_hash: 902c305b77f7c42b60fff5a084e397694f8a3fd6e6b72299996a7c856666e983
     dependencies:
@@ -377,6 +400,7 @@ dependencies:
       type: service
     version: 9.6.0
 direct_dependencies:
+- espressif/elf_loader
 - espressif/esp_cam_sensor
 - espressif/esp_codec_dev
 - espressif/esp_h264
@@ -392,6 +416,6 @@ direct_dependencies:
 - espressif/usb_host_uvc
 - joltwallet/littlefs
 - lvgl/lvgl
-manifest_hash: 85f1facd40f818d30b0babe0a99cb9e42caf6acb8999ff34837957a5f2a2310e
+manifest_hash: 3a8f8ff9b312a9e15252e4dd4daa4ee189ce7d75aa98913c8ea22aaa9d6c50c7
 target: esp32p4
 version: 3.0.0

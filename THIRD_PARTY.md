@@ -9,6 +9,7 @@
 | Obel Mono | `design/fonts/ObelMono-*.woff2`, baked into `firmware/components/t5fonts/` | SIL OFL 1.1, `design/fonts/OFL.txt` |
 | Archivo | `design/fonts/src/Archivo-VF.ttf`, baked into `firmware/components/t5fonts/` | SIL OFL 1.1, `design/fonts/src/Archivo-OFL.txt` |
 | LVGL, ESP-IDF and managed components (USB host classes, esp_video, esp_cam_sensor, esp_h264, TinyUSB, esp_hosted 3.1.0) | fetched at build time | MIT and Apache-2.0 |
+| Espressif elf_loader 2.1.0 (`espressif/elf_loader`, pinned in `firmware/main/idf_component.yml`; component hash fdd94675…38be1 in `dependencies.lock`), unmodified: runs apps from the microSD card. Its allocator for code is wrapped at link time (`main/elfapp_plat.c`) to give an executable mapping of PSRAM | fetched at build time | Apache-2.0 |
 
 Not included, but used:
 - **Meshtastic.** Bench OS talks to a Meshtastic node with its own small protobuf codec (`t5desk/mesh/`), written from the field numbers in Meshtastic's public documentation and checked against a real node's frames. None of Meshtastic's GPL-3.0 `.proto` files or generated code is copied in.

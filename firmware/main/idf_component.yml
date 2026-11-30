@@ -1,0 +1,3 @@
+# Apps from the microSD card (elfapp_plat.c): Espressif's ELF loader, Apache-2.0, pinned
+dependencies:
+  espressif/elf_loader: "==2.1.0"
