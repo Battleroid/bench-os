@@ -191,7 +191,10 @@ static int cmd_web(int argc, char **argv)
 {
     char err[96] = "";
     if (argc > 1 && !strcmp(argv[1], "stop")) plat_web_stop();
-    else if (argc > 1 && !strcmp(argv[1], "start") && !plat_web_start(true, true, err, sizeof err)) printf("WEB error: %s\n", err);
+    else if (argc > 1 && !strcmp(argv[1], "start")) {
+        plat_web_allow_upload(plat_setting_get("web_upload", 0));     /* as the Web Sharing window has it */
+        if (!plat_web_start(true, true, err, sizeof err)) printf("WEB error: %s\n", err);
+    }
     plat_web_status_t st;
     plat_web_status(&st);
     printf("WEB %s ip=%s requests=%lu files=%d metrics=%d\n", st.running ? "on" : "off", st.ip, (unsigned long)st.requests, st.files, st.metrics);

@@ -2,10 +2,10 @@
 wait 1500
 open picture /sd/DCIM/Test Landscape.png
 wait 1500
-tap 105 18
+tap 195 18
 wait 400
 shot w01-picture-menu
-tap 170 52
+tap 320 248
 wait 1200
 key w ctrl
 wait 600

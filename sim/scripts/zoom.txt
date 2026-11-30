@@ -1,0 +1,21 @@
+# Picture Viewer zoom: the + button, a drag to move around, double-tap back to fit, double-tap to zoom in there
+wait 1500
+open picture /sd/DCIM/Test Landscape.png
+wait 1500
+shot z01-fit
+key +
+wait 300
+key +
+wait 300
+shot z02-zoomed
+drag 640 400 400 300 8
+wait 300
+shot z03-moved
+dtap 640 400
+wait 400
+shot z04-fit-again
+dtap 500 300
+wait 400
+shot z05-double-tap-in
+key w ctrl
+wait 300
