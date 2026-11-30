@@ -58,7 +58,7 @@ Every reading goes into a time-series store that feeds:
 - Mesh and Web Sharing.
 - Lua Console, Script Editor and Graph.
 - Desk accessories: Calculator, Sticky Notes, Clock, Calendar, Puzzle, Keyboard Viewer and Find File.
-- Optional apps such as Doom (below).
+- Native apps from the microSD card, such as Doom (below): no rebuild or reflash.
 
 ## Building
 
@@ -204,7 +204,7 @@ Each recording is a new CSV file with one column per ticked channel, and the Log
 
 ## Writing an app
 
-There are two ways in.
+There are two ways in, and neither needs a reflash.
 
 ### A Lua app (no rebuild)
 
@@ -234,49 +234,69 @@ end, true)
 - **Samples:** on first boot, Bench OS writes Hello, Blinker (GPIO), Serial Terminal (UART), Pressure Trend (sensors) and Temp & Humidity (I2C, [above](#a-lua-sensor-app)) to `/data/apps/`. Start from those.
 - **Autostart:** `autostart = true` in the manifest starts an app at boot, once its permissions have been allowed.
 
-### A C app, built into the firmware
+### A native app, on the card (no reflash)
 
-Apps that need native speed or a different license live in **[bench-os-apps](https://github.com/Battleroid/bench-os-apps)**, which already has Doom (doomgeneric, GPL-2.0). Each app is an ESP-IDF component. Point the build at a checkout, and every app folder in it is built in:
+Apps that need native speed, or a license of their own, are C code compiled for the Tab5 and dropped on the microSD card. **[bench-os-apps](https://github.com/Battleroid/bench-os-apps)** has two: Doom (doomgeneric, GPL-2.0) and Hello, the template.
+
+**Installing one:** copy its folder (an `.elf` file and `manifest.toml`) into the card's `apps` folder, as `/sd/apps/NAME/`. Use USB disk mode or a card reader: Web Sharing refuses uploads there. The app appears in Applications. The first time it opens, Bench OS asks whether you trust it, because a native app runs with full access, unlike a Lua app.
+
+```toml
+# manifest.toml
+name = "Doom"
+main = "doom.elf"
+sdk = 1             # the app SDK it was built for: Bench OS refuses any other
+icon = "game"       # an icon name, or a PNG in the folder
+```
+
+**How it runs:** Bench OS loads the ELF into PSRAM, runs it in place, and calls `bench_app_main`. When the app calls `bench_app_exit`, Bench OS unloads it and gives all its memory back. The next launch is a fresh start.
+
+**Building one:** each app is an ESP-IDF component. Point the firmware build at a checkout of bench-os-apps; every app folder in it builds into `build-apps/apps/NAME/`, ready to copy:
 
 ```sh
 export BENCH_OS_APPS=/path/to/bench-os-apps     # PowerShell: $env:BENCH_OS_APPS = "..."
 idf.py -B build-apps -DSDKCONFIG=build-apps/sdkconfig build
 ```
 
-A minimal app:
-
 ```cmake
 # hello/CMakeLists.txt
-idf_component_register(SRCS "hello.c" REQUIRES t5desk lvgl__lvgl WHOLE_ARCHIVE)
+idf_component_register(SRCS "hello.c" REQUIRES t5desk lvgl__lvgl)
+bench_app_elf(NAME hello ELF hello.elf FILES manifest.toml)
 ```
 
 ```c
 // hello/hello.c
-#include "t5desk/app.h"
+#include <stdio.h>
+#include "t5desk/benchapp.h"
 #include "t5desk/theme.h"
 #include "t5desk/widgets.h"
 #include "t5desk/wm.h"
 
-static void hello_open(const char *arg)
+static char s_self[160];
+static void closed(wm_win_t *w) { (void)w; bench_app_exit(s_self); }   /* done: Bench OS unloads it */
+
+__attribute__((visibility("default"))) int bench_app_main(int argc, char **argv)
 {
-    (void)arg;
-    wm_win_cfg_t c = { .title = "Hello", .x = -1, .w = 240, .h = 120, .app_name = "Hello" };
+    snprintf(s_self, sizeof s_self, "%s", argv[0]);                     /* who we are, for bench_app_exit */
+    wm_win_cfg_t c = { .title = "Hello", .x = -1, .w = 240, .h = 120, .app_name = "Hello", .on_close = closed };
     wm_win_t *w = wm_window(&c);
-    ui_label(wm_content(w), "Hello from C.", T5F_BODY, C_INK);
+    ui_label(wm_content(w), "Hello from the card.", T5F_BODY, C_INK);
+    return 0;
 }
-static const app_t HELLO = { "hello", "Hello", "app", hello_open, APP_APPLICATION };
-void bench_apps_register(void) { app_register(&HELLO); }
 ```
 
-- **The API:**
+- **The SDK** (`t5desk/benchapp.h`):
   - `wm.h`: windows, menus, alerts and full screen.
   - `widgets.h` and `theme.h`: the Platinum controls and colors.
-  - `pchart.h`: charts.
-  - `tsdb.h`: sensor readings.
-  - `plat.h`: everything that touches the hardware.
-- **Look at the existing apps:** `firmware/components/t5desk/apps/` has plenty of them.
-- **Registering more than one app:** `bench_apps_register()` replaces an empty default in Bench OS. A second app in bench-os-apps needs a small shared registrar that calls each app's own register function (see its README).
-- **Licensing:** a firmware image that includes a GPL app is covered by the GPL when you share it.
+  - `pchart.h` (charts), `tsdb.h` (sensor readings) and `plat.h` (everything that touches the hardware).
+  - LVGL, the display plane and audio.
+  - libc, FreeRTOS and some of ESP-IDF, listed in `firmware/main/sdk_exports.txt`.
+  - An app that uses a name the SDK doesn't export fails to build, rather than failing on the device.
+- **Rules:**
+  - Start tasks with `bench_app_task` so Bench OS knows when they've ended.
+  - Nothing of the app may run after `bench_app_exit`: no timers, callbacks or tasks.
+- **Versions:** an app built for one SDK number won't open on another. Rebuild it after a Bench OS update that changes `BENCH_SDK`.
+- **Built in instead:** set `BENCH_OS_APPS_BUILTIN=1` to build Doom into the firmware, as before.
+- **Licensing:** a native app is a separate file, so the firmware no longer contains GPL code. A firmware image with a GPL app built in is covered by the GPL when you share it.
 
 ## Credits
 

@@ -189,7 +189,7 @@ int main(int argc, char **argv)
                 if (wf) { for (const char *c = sp + 1; *c; c++) fputc(*c == '|' ? '\n' : *c, wf); fputc('\n', wf); fclose(wf); }
             }
         }
-        else if (!strcmp(cmd, "rm")) { char r[256]; plat_path(rest, r, sizeof r); remove(r); }
+        else if (!strcmp(cmd, "rm")) { char r[256]; plat_path(rest, r, sizeof r); if (remove(r) != 0) rmdir(r); }   /* a file, or an empty folder */
         else if (!strcmp(cmd, "tap") && sscanf(rest, "%d %d", &x1, &y1) == 2) {
             s_px = x1; s_py = y1; s_pressed = 1; run_ms(80); s_pressed = 0; run_ms(120);
         } else if (!strcmp(cmd, "dtap") && sscanf(rest, "%d %d", &x1, &y1) == 2) {

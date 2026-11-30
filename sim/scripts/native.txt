@@ -1,0 +1,19 @@
+# A native app on the card (/sd/apps/NAME with main = "x.elf"): listed with the other apps, asks once
+# whether to trust it, and in the simulator says it runs only on the Tab5
+writefile /sd/apps/hello/manifest.toml name = "Hello Native"|version = "1.0"|main = "hello.elf"|sdk = 1|icon = "app"
+writefile /sd/apps/hello/hello.elf not a real ELF: the simulator doesn't load them
+wait 1500
+open launcher
+wait 600
+shot n01-applications
+open native:hello
+wait 400
+shot n02-trust
+key enter
+wait 400
+shot n03-simulator
+key enter
+wait 300
+rm /sd/apps/hello/manifest.toml
+rm /sd/apps/hello/hello.elf
+rm /sd/apps/hello

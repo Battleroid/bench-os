@@ -10,7 +10,7 @@ Bench OS: a Mac OS 9–style desktop OS for the M5Stack Tab5 (ESP32-P4 rev 1.3, 
 - `design/`: the design spec and fonts.
 - `tools/` and `probes/`: host scripts.
 
-Optional apps with other licenses (Doom, GPL-2.0) live in a separate repo, `github.com/Battleroid/bench-os-apps`, checked out next to this one.
+Native apps with other licenses (Doom, GPL-2.0, and the Hello template) live in a separate repo, `github.com/Battleroid/bench-os-apps`, checked out next to this one. They run from the microSD card (`/sd/apps/NAME/`), not from the firmware.
 
 ## Build and flash (Windows, PowerShell)
 
@@ -28,8 +28,16 @@ $env:BENCH_OS_APPS = "C:/Users/Casey/Desktop/bench-os-apps"
 idf.py -B build-apps -DSDKCONFIG=build-apps/sdkconfig build
 ```
 
-- Any app folder there with a `CMakeLists.txt` becomes a component.
-- `bench_apps_register()` overrides a weak default in `t5desk/app.c`.
+- Any app folder there with a `CMakeLists.txt` becomes a component. Each calls `bench_app_elf()` (`t5desk/project_include.cmake`), which links it into `build-apps/apps/NAME/` as a position-independent ELF and fails if it imports a name the SDK doesn't export.
+- Install one by copying that folder to `/sd/apps/NAME/`, e.g. `python tools/rxsend.py build-apps/apps/doom/doom.elf /sd/apps/doom/doom.elf`. Opening Applications rescans, then `open native:NAME` works on the console.
+- `BENCH_OS_APPS_BUILTIN=1` builds Doom into the firmware the old way, via `bench_apps_register()` overriding a weak default in `t5desk/app.c`.
+
+**Native apps (`main/elfapp_plat.c`, `t5desk/benchapp.h`, `t5desk/apps/native.c`):**
+- Espressif's elf_loader 2.1.0 loads them into PSRAM. IDF's PMP marks the PSRAM heap non-executable, so `--wrap=esp_elf_malloc` maps code pages a second time, through the MMU, above the heap. Flush the cache for both addresses around that mapping, or a write-back to an unmapped address raises an MSPI PSRAM error.
+- The SDK table (`bench_sdk_syms`) is generated at build time by `tools/gen_sdk_syms.py`: every global in t5desk, LVGL, t5fonts, t5_ui, t5_core and t5_audio, every `plat_*` in `plat.h`, and `main/sdk_exports.txt`. picolibc: no newlib names (`_impure_ptr`, `_ctype_`), and `errno` is thread-local, so apps get it through `bench_errno()` (`benchapp_compat.h`).
+- libgcc isn't PIC, so the firmware exports its helpers. Apps link without picolibc's specs (`tools/bench_app_link.py`).
+- Bump `BENCH_SDK` when anything apps link against changes shape.
+- Console: `elftest PATH [ARGS]` loads, runs and unloads an ELF once.
 
 **Build gotchas:**
 - `firmware/components/t5desk/CMakeLists.txt` lists its sources explicitly, so a new file there needs adding to it and then `idf.py reconfigure`. The sim globs its sources.

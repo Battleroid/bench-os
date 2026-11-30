@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "esp_console.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -646,11 +647,11 @@ static int cmd_elftest(int argc, char **argv)
     return elfapp_test(argv[1], argc - 1, argv + 1) ? 1 : 0;
 }
 
-/* rm PATH: delete a file (test files sent with rx) */
+/* rm PATH: delete a file or an empty folder (test files sent with rx) */
 static int cmd_rm(int argc, char **argv)
 {
     if (argc < 2) { printf("usage: rm PATH\n"); return 1; }
-    bool ok = remove(argv[1]) == 0;
+    bool ok = remove(argv[1]) == 0 || rmdir(argv[1]) == 0;            /* a file, or an empty folder */
     printf(ok ? "removed %s\n" : "cannot remove %s\n", argv[1]);
     return ok ? 0 : 1;
 }
@@ -726,7 +727,7 @@ void console_start(void)
         { .command = "ls", .help = "list a folder: ls PATH", .func = cmd_ls },
         { .command = "open", .help = "open an app: open APP [ARG]", .func = cmd_open },
         { .command = "head", .help = "print a file's first lines: head PATH [LINES]", .func = cmd_head },
-        { .command = "rm", .help = "delete a file: rm PATH", .func = cmd_rm },
+        { .command = "rm", .help = "delete a file or an empty folder: rm PATH", .func = cmd_rm },
         { .command = "elftest", .help = "load and run an app ELF once: elftest PATH [ARGS]", .func = cmd_elftest },
         { .command = "rec", .help = "data recorder: rec start [MS] [CH...] | rec stop | rec", .func = cmd_rec },
     };
