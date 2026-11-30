@@ -1,6 +1,6 @@
-// Web Sharing: turns the Tab5's read-only web server on or off and says where to find it. It
-// shares the microSD card's files (browse and download) and the live readings (a page, plus JSON
-// at /api/metrics and /api/history for scripts). The server keeps running with the window closed,
+// Web Sharing: turns the Tab5's web server on or off and says where to find it. It shares the
+// microSD card's files (browse and download, and upload new ones if that's ticked) and the live
+// readings (a page with charts, plus JSON at /api/metrics and /api/history for scripts). The server keeps running with the window closed,
 // like a control panel's setting; it's off after a restart unless "Start at startup" is ticked.
 // It shares on the joined Wi-Fi network, or on a network of the Tab5's own (the hotspot) for when
 // there's no router around: a phone or laptop joins it with the name and password shown here.
@@ -51,8 +51,11 @@ static void refresh(void)
     }
     memset(hs.pass, 0, sizeof hs.pass);
     memset(b, 0, sizeof b);
-    lv_label_set_text(W.note, own ? "Phones may warn that this network has no internet: stay on it. Nothing can be changed."
-                                  : "Anyone on this network can see what's shared. Nothing can be changed.");
+    bool up = plat_setting_get("web_upload", 0) && plat_setting_get("web_files", 1);
+    if (own) lv_label_set_text(W.note, up ? "Phones may warn that this network has no internet: stay on it. Visitors can add files, not change any."
+                                          : "Phones may warn that this network has no internet: stay on it. Nothing can be changed.");
+    else lv_label_set_text(W.note, up ? "Anyone on this network can see what's shared and add files, but not change any."
+                                      : "Anyone on this network can see what's shared. Nothing can be changed.");
     if (s.running && own && !hs.on) {                                  /* Wi-Fi was turned off */
         lv_label_set_text(W.state, "Web Sharing is on, but Wi-Fi was turned off. Stop, then Start, to share again.");
         lv_label_set_text(W.addr, "");
@@ -84,6 +87,7 @@ static void refresh(void)
 static bool start(char *err, size_t n)
 {
     if (net() == NET_HOTSPOT) plat_hotspot(true);
+    plat_web_allow_upload(plat_setting_get("web_upload", 0) && plat_setting_get("web_files", 1));
     return plat_web_start(plat_setting_get("web_files", 1), plat_setting_get("web_metrics", 1), err, n);
 }
 static void stop(void)
@@ -121,6 +125,7 @@ static void on_check(lv_event_t *e)
     lv_obj_t *c = lv_event_get_current_target_obj(e);
     const char *key = lv_event_get_user_data(e);
     plat_setting_set(key, ui_check_get(c));
+    refresh();                                                  /* the note says whether files can be added */
     plat_web_status_t s;
     plat_web_status(&s);
     if (s.running && strcmp(key, "web_boot")) { char err[120]; start(err, sizeof err); }   /* running: what's shared changes at once */
@@ -169,7 +174,8 @@ static void web_open(const char *arg)
     W.hs = wrapped(g, T5F_META, C_INK, 340);
 
     g = ui_group(b, "Share", false);
-    ui_check(g, "The microSD card's files (read only)", plat_setting_get("web_files", 1), on_check, (void *)"web_files");
+    ui_check(g, "The microSD card's files (browse and download)", plat_setting_get("web_files", 1), on_check, (void *)"web_files");
+    ui_check(g, "Let visitors upload new files to the card", plat_setting_get("web_upload", 0), on_check, (void *)"web_upload");
     ui_check(g, "Readings: a live page, and JSON for scripts", plat_setting_get("web_metrics", 1), on_check, (void *)"web_metrics");
     ui_check(g, "Start Web Sharing when the Tab5 starts", plat_setting_get("web_boot", 0), on_check, (void *)"web_boot");
     lv_obj_t *row = lv_obj_create(b);

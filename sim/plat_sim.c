@@ -456,6 +456,7 @@ bool plat_web_start(bool files, bool metrics, char *err, size_t n)
     return true;
 }
 void plat_web_stop(void) { s_web.running = false; }
+void plat_web_allow_upload(bool on) { (void)on; }
 /* The hotspot: up a second and a half after it's asked for, with one phone on it. Made-up name
  * and password. */
 static struct { bool on; uint32_t up_at; } s_hs;
