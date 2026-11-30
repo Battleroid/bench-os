@@ -11,6 +11,7 @@
 #include "t5desk/plat.h"
 #include "t5desk/theme.h"
 #include "t5desk/wm.h"
+#include "src/misc/lv_text_private.h"   /* lv_text_get_width, for tile names */
 #include "t5desk/widgets.h"
 
 #define MAX_APPS 32
@@ -227,7 +228,7 @@ static void launcher_open(const char *arg)
     for (int i = 0; i < na; i++) {
         lv_obj_t *t = lv_obj_create(sv);
         lv_obj_remove_style_all(t);
-        lv_obj_set_size(t, PT(92), PT(72));
+        lv_obj_set_size(t, PT(92), PT(84));                 /* room for a name on two lines */
         ui_flex(t, LV_FLEX_FLOW_COLUMN, 3, 4);
         lv_obj_set_flex_align(t, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
@@ -238,6 +239,9 @@ static void launcher_open(const char *arg)
         lv_obj_set_style_image_recolor(ic, lv_color_hex(C_INK), 0);
         lv_obj_t *l = ui_label(t, list[i]->name, T5F_META, C_INK);
         lv_obj_set_style_max_width(l, LV_PCT(100), 0);
+        lv_text_attributes_t at = { 0 };
+        if (lv_text_get_width(list[i]->name, (uint32_t)strlen(list[i]->name), ui_font(T5F_META), &at) > PT(92 - 12))
+            lv_obj_set_width(l, LV_PCT(100));                 /* too wide for one line: the tile's width, so it wraps to two */
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_bg_color(l, lv_color_hex(C_INK), 0);

@@ -438,10 +438,13 @@ static void closed(wm_win_t *w)
 
 static lv_obj_t *reading(lv_obj_t *g, const char *name, lv_obj_t **val)
 {
+    /* one row each: the name at the left, the value at the right (compact enough to fit under the
+     * menu bar, with room for the value in any of the font sets) */
     lv_obj_t *r = lv_obj_create(g);
     lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(50), LV_SIZE_CONTENT);      /* two to a row: the window fits under the menu bar */
-    ui_flex(r, LV_FLEX_FLOW_COLUMN, 0, 0);
+    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+    ui_flex(r, LV_FLEX_FLOW_ROW, 6, 0);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     ui_label(r, name, T5F_LABEL, C_INK2);
     *val = ui_label(r, "--", T5F_VALUE, C_INK);
     return r;
@@ -492,7 +495,7 @@ static void thermal_open(const char *arg)
     T.items[n++] = (wm_item_t){ .label = "Save Snapshot", .shortcut = "Ctrl S", .fn = act_save };
     T.menu = (wm_menu_t){ "View", T.items, n };
     set_view();
-    wm_win_cfg_t c = { .title = "Thermal Camera", .x = -1, .w = 446, .h = 290, .app_name = "Thermal Camera",
+    wm_win_cfg_t c = { .title = "Thermal Camera", .x = -1, .w = 460, .h = 290, .app_name = "Thermal Camera",
                        .menus = &T.menu, .menu_count = 1, .on_close = closed, .on_key = on_key, .on_focus = on_focus };
     T.w = wm_window(&c);
     lv_obj_t *b = wm_content(T.w);
@@ -551,8 +554,6 @@ static void thermal_open(const char *arg)
     lv_obj_set_flex_grow(right, 1);
     ui_flex(right, LV_FLEX_FLOW_COLUMN, 6, 0);
     lv_obj_t *g = ui_group(right, "Readings", false);
-    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_row(g, PT(4), 0);
     reading(g, "Hottest", &T.v_max);
     reading(g, "Coldest", &T.v_min);
     lv_obj_set_style_text_color(T.v_max, lv_color_hex(C_DOWN), 0);   /* match their rings on the picture */

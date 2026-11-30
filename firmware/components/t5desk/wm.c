@@ -1184,7 +1184,7 @@ static void strip_build(void)
  * icons are added from the Applications window and leave by their menu or by being dropped on the
  * Trash. Chosen cells and app icons are kept in /data/desktop.txt. */
 #define DESK_FILE "/data/desktop.txt"
-#define CELL_W 80
+#define CELL_W 86                 /* room for a long name ("Applications" in the open mono font) and its padding */
 #define CELL_H 54
 static uint32_t s_icon_tap_ms;
 static int s_icon_tap = -1;
@@ -1197,7 +1197,7 @@ static lv_point_t s_drag_start, s_drag_org;
 
 static int grid_rows(void) { return LV_MAX(1, (ui_screen_h() - MENU_PT - 12) / CELL_H); }
 static int grid_cols(void) { return LV_MAX(1, (ui_screen_w() - 8) / CELL_W); }
-static int cell_x(int col) { return ui_screen_w() - 78 - col * CELL_W; }
+static int cell_x(int col) { return ui_screen_w() - CELL_W - 2 - col * CELL_W; }
 static int cell_y(int row) { return MENU_PT + 8 + row * CELL_H; }
 static bool is_trash(int i) { return !strcmp(s_icons[i].icon, "trash"); }
 static bool icon_live(int i) { return s_icon_objs[i] && !s_icon_hidden[i]; }
@@ -1425,7 +1425,7 @@ static void desk_icons_build(void)
     for (int i = 0; i < s_icons_n; i++) {
         lv_obj_t *c = lv_obj_create(s_desk);
         lv_obj_remove_style_all(c);
-        lv_obj_set_size(c, PT(76), LV_SIZE_CONTENT);
+        lv_obj_set_size(c, PT(CELL_W), LV_SIZE_CONTENT);    /* the whole cell: a long name with its padding fits */
         lv_obj_set_layout(c, LV_LAYOUT_FLEX);
         lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
