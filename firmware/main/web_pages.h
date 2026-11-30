@@ -64,7 +64,7 @@ static const char FILES_APP[] =
     "<span class=btn id=pvx>Close</span></div><div id=pvc></div></div></div>"
     "<script>const $=i=>document.getElementById(i);"
     "function e(s){return String(s).replace(/[&<>\\x22']/g,c=>'&#'+c.charCodeAt(0)+';')}"
-    "function enc(p){return p.split('/').map(encodeURIComponent).join('/')}"
+    "function enc(p){return p.split('/').map(s=>encodeURIComponent(s).replace(/'/g,'%27')).join('/')}"   /* ' too: the links are in '...' */
     "function size(b){return b>=1073741824?(b/1073741824).toFixed(1)+' GB':b>=1048576?(b/1048576).toFixed(1)+' MB':b>=1024?Math.round(b/1024)+' KB':b+' bytes'}"
     "function when(x){return x.when||''}"
     "const PIC=/\\.(jpe?g|png|gif|bmp)$/i,TXT=/\\.(txt|csv|lua|json|toml|log|md|ini)$/i,SND=/\\.(mp3|wav)$/i;"

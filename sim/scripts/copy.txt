@@ -1,21 +1,26 @@
-# Folder copy and move between volumes, and the Recorder window
+# Folder copy and move between volumes, and the Recorder window. It works in folders of its own
+# (/sd/copytest to /data/copytest), so what else is on the card can't shift its rows, and cleans up.
+writefile /sd/copytest/logs/run1.csv time,value|0,1
+writefile /sd/copytest/notes.txt Notes to move
+writefile /data/copytest/.keep here
 wait 1800
-open files /sd
+open files /sd/copytest
 wait 300
-# select "logs" (second row), copy it, paste into Internal
-tap 300 256
+shot c00-source
+# select "logs" (the first row), copy it, paste into Internal's copytest
+tap 300 218
 key c ctrl
-open files /data
+open files /data/copytest
 wait 300
 key v ctrl
 wait 1500
 shot c01-pasted-folder
-# move notes.txt from microSD to Internal with Cut and Paste
-open files /sd
+# move notes.txt (the second row) from microSD to Internal with Cut and Paste
+open files /sd/copytest
 wait 200
-tap 300 294
+tap 300 256
 key x ctrl
-open files /data
+open files /data/copytest
 wait 200
 key v ctrl
 wait 1500
@@ -25,3 +30,12 @@ wait 300
 shot c03-recorder
 tap 1150 600
 wait 100
+rm /data/copytest/logs/run1.csv
+rm /data/copytest/logs
+rm /data/copytest/notes.txt
+rm /data/copytest/.keep
+rm /data/copytest
+rm /sd/copytest/logs/run1.csv
+rm /sd/copytest/logs
+rm /sd/copytest/notes.txt
+rm /sd/copytest
