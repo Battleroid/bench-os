@@ -197,6 +197,17 @@ static int cmd_web(int argc, char **argv)
     return 0;
 }
 
+bool raw_key_inject(uint32_t key);   /* main.c */
+static int cmd_gamekey(int argc, char **argv)
+{
+    if (argc < 2) return 1;
+    const char *k = argv[1];
+    uint32_t key = !strcmp(k, "esc") ? LV_KEY_ESC : !strcmp(k, "enter") ? LV_KEY_ENTER : !strcmp(k, "up") ? LV_KEY_UP
+                 : !strcmp(k, "down") ? LV_KEY_DOWN : (uint32_t)(unsigned char)k[0];
+    printf("GAMEKEY %s %s\n", k, raw_key_inject(key) ? "sent" : "no game has the keys");
+    return 0;
+}
+
 static int cmd_frames(int argc, char **argv)
 {
     (void)argc; (void)argv;
@@ -639,6 +650,7 @@ void console_start(void)
         { .command = "stats", .help = "frame rate and memory", .func = cmd_stats },
         { .command = "maps", .help = "map download: maps LAT LON KM ZMIN ZMAX | maps stop | maps", .func = cmd_maps },
         { .command = "web", .help = "Web Sharing: web [start|stop]", .func = cmd_web },
+        { .command = "gamekey", .help = "press a key for a game: gamekey esc|enter|up|down|CHAR", .func = cmd_gamekey },
         { .command = "frames", .help = "the last frames: render time and redrawn area", .func = cmd_frames },
         { .command = "windows", .help = "list the open windows", .func = cmd_windows },
         { .command = "rx", .help = "receive a file in binary: rx PATH SIZE (tools/rxsend.py)", .func = cmd_rx },

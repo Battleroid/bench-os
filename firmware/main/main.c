@@ -21,6 +21,8 @@
 #include "t5desk/wm.h"
 #include "t5kbd.h"
 #include "console.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "sound.h"
 #include "sensors.h"
 #include "t5_imu/t5_imu.h"
@@ -55,6 +57,16 @@ static void wake_ui(void *arg) { (void)arg; desk_wake(); }
 static volatile plat_key_fn s_raw_fn;
 static void *volatile s_raw_arg;
 void plat_raw_keys(plat_key_fn fn, void *arg) { s_raw_arg = arg; s_raw_fn = fn; }
+/* the console's gamekey: a press and release for whatever has the raw keys */
+bool raw_key_inject(uint32_t key)
+{
+    plat_key_fn raw = s_raw_fn;
+    if (!raw) return false;
+    raw(key, 0, true, s_raw_arg);
+    vTaskDelay(pdMS_TO_TICKS(120));
+    raw(key, 0, false, s_raw_arg);
+    return true;
+}
 
 static bool key_event(const t5kbd_event_t *ev, void *arg)
 {
