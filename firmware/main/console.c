@@ -181,8 +181,8 @@ static int cmd_maps(int argc, char **argv)
     } else if (argc == 2 && !strcmp(argv[1], "stop")) plat_maps_cancel();
     plat_map_status_t s;
     plat_maps_status(&s);
-    printf("MAPS %s total=%lu done=%lu fetched=%lu skipped=%lu failed=%lu bytes=%llu err=\"%s\"\n", s.running ? "running" : s.finished ? "finished" : "idle",
-           (unsigned long)s.total, (unsigned long)s.done, (unsigned long)s.fetched, (unsigned long)s.skipped, (unsigned long)s.failed,
+    printf("MAPS %s total=%lu done=%lu fetched=%lu skipped=%lu blank=%lu failed=%lu bytes=%llu err=\"%s\"\n", s.running ? "running" : s.finished ? "finished" : "idle",
+           (unsigned long)s.total, (unsigned long)s.done, (unsigned long)s.fetched, (unsigned long)s.skipped, (unsigned long)s.blank, (unsigned long)s.failed,
            (unsigned long long)s.bytes, s.error);
     return 0;
 }

@@ -77,13 +77,14 @@ static void show_status(void)
         double mb = s.bytes / 1048576.0;
         if (s.running) snprintf(b, sizeof b, "%lu of %lu tiles (%.1f MB)%s%s", (unsigned long)s.done, (unsigned long)s.total, mb,
                                 s.error[0] ? ". Last problem: " : "", s.error);
-        else snprintf(b, sizeof b, "%s %lu new tiles (%.1f MB), %lu already there or blank%s%s", s.canceled ? "Stopped." : "Done.",
-                      (unsigned long)s.fetched, mb, (unsigned long)s.skipped, s.failed ? ". Failed: " : "", s.failed ? s.error : "");
+        else snprintf(b, sizeof b, "%s %lu new tiles (%.1f MB); %lu were on the card already, %lu have no map%s%s", s.canceled ? "Stopped." : "Done.",
+                      (unsigned long)s.fetched, mb, (unsigned long)s.skipped, (unsigned long)s.blank, s.failed ? ". Failed: " : "", s.failed ? s.error : "");
         lv_label_set_text(D.status, b);
     }
     btn_text(s.running ? "Stop" : "Download");
     if (s.running) lv_obj_remove_state(D.go, LV_STATE_DISABLED);
 }
+static void watch(lv_timer_t *t);
 static void on_go(lv_event_t *e)
 {
     (void)e;
@@ -97,7 +98,26 @@ static void on_go(lv_event_t *e)
         return;
     }
     plat_sound("press");
+    lv_timer_create(watch, 1000, NULL);
     show_status();
+}
+/* the end of a download, said out loud whether or not the window is still open: a watcher of its
+ * own, started with the download */
+static void watch(lv_timer_t *t)
+{
+    plat_map_status_t s;
+    plat_maps_status(&s);
+    if (s.running) return;
+    lv_timer_delete(t);
+    if (!s.finished) return;
+    char b[200];
+    snprintf(b, sizeof b, "%lu new tiles (%.1f MB). %lu were on the card already and %lu have no map (outside the US, or open water).%s%s",
+             (unsigned long)s.fetched, s.bytes / 1048576.0, (unsigned long)s.skipped, (unsigned long)s.blank,
+             s.failed ? " Some failed: " : "", s.failed ? s.error : "");
+    static const char *const ok[] = { "OK" };
+    bool bad = s.failed && !s.fetched;
+    wm_alert_kind(bad ? WM_STOP : WM_NOTE, s.canceled ? "The map download stopped." : "The maps are on the card.", b, ok, 1, 0, NULL, NULL);
+    plat_sound(bad ? "alert" : "message");
 }
 static void on_tick(lv_timer_t *t) { (void)t; if (wm_showing(D.w)) show_status(); }
 static void closed(wm_win_t *w) { (void)w; if (D.tick) lv_timer_delete(D.tick); memset(&D, 0, sizeof D); }

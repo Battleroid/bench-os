@@ -80,7 +80,7 @@ void plat_ble_bridge_status(plat_ble_status_t *s);
 /* Map downloads (maps_plat.c): USGS Topo tiles for some areas (t5desk/maptile.h) onto the card, on
  * a task of its own. False with err when not on Wi-Fi, no card, or too many tiles. */
 #include "t5desk/maptile.h"
-typedef struct { bool running, finished, canceled; uint32_t total, done, fetched, skipped, failed; uint64_t bytes; char error[80]; } plat_map_status_t;
+typedef struct { bool running, finished, canceled; uint32_t total, done, fetched, skipped, blank, failed; uint64_t bytes; char error[80]; } plat_map_status_t;   /* skipped: on the card already; blank: no map there */
 bool plat_maps_download(const map_area_t *areas, int n, char *err, size_t en);
 void plat_maps_cancel(void);
 void plat_maps_status(plat_map_status_t *s);

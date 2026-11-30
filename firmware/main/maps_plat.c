@@ -44,7 +44,7 @@ static void set_error(const char *m)
     snprintf(s_st.error, sizeof s_st.error, "%s", m);
     taskEXIT_CRITICAL(&s_mux);
 }
-/* one tile: 1 fetched, 0 skipped (on the card, or none there), -1 failed */
+/* one tile: 1 fetched, 0 on the card already, 2 no map there, -1 failed */
 static int fetch(esp_http_client_handle_t c, int z, int x, int y)
 {
     char path[96], part[112], url[160];
@@ -72,7 +72,7 @@ static int fetch(esp_http_client_handle_t c, int z, int x, int y)
         }
     }
     remove(part);
-    if (e == ESP_OK && code == 404) return 0;  /* no map there (outside the US, open sea) */
+    if (e == ESP_OK && code == 404) return 2;  /* no map there (outside the US, open sea) */
     char m[80];
     if (e != ESP_OK) snprintf(m, sizeof m, "The map server didn't answer (%s).", esp_err_to_name(e));
     else snprintf(m, sizeof m, "The map server said %d.", code);
@@ -106,7 +106,7 @@ static void dl_task(void *arg)
                     int r = fetch(c, z, x, y);
                     taskENTER_CRITICAL(&s_mux);
                     s_st.done++;
-                    if (r > 0) s_st.fetched++; else if (r == 0) s_st.skipped++; else s_st.failed++;
+                    if (r == 1) s_st.fetched++; else if (r == 2) s_st.blank++; else if (r == 0) s_st.skipped++; else s_st.failed++;
                     taskEXIT_CRITICAL(&s_mux);
                     if (r < 0 && ++fails >= 8 && s_st.fetched == 0) { s_cancel = true; break; }   /* not getting anywhere */
                     if (r != 0) vTaskDelay(pdMS_TO_TICKS(PAUSE_MS));             /* polite to the server */

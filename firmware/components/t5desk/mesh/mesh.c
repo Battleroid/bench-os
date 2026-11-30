@@ -41,10 +41,12 @@ typedef struct { uint16_t n; uint8_t b[512]; } raw_t;
 static raw_t *s_raw;                    /* RAWQ of them, PSRAM */
 static int s_raw_h, s_raw_t;
 void mesh_set_tap(mesh_tap_fn fn) { s_tap = fn; }
+static void phone_toradio(const uint8_t *pb, size_t n);
 bool mesh_send_raw(const uint8_t *pb, size_t n)
 {
     if (!M || !s_raw || !n || n > sizeof s_raw[0].b) return false;
     mesh_lock();
+    phone_toradio(pb, n);
     bool ok = (s_raw_h + 1) % RAWQ != s_raw_t;
     if (ok) { s_raw[s_raw_h].n = (uint16_t)n; memcpy(s_raw[s_raw_h].b, pb, n); s_raw_h = (s_raw_h + 1) % RAWQ; }
     mesh_unlock();
@@ -349,6 +351,49 @@ static void handle_fromradio(const uint8_t *buf, size_t n)
 }
 
 /* ---- sending ---------------------------------------------------------------------------------- */
+/* What the other client (the phone app) sends: the node doesn't echo it back over serial, so its
+ * texts join the message list as ours (their delivery reports come back like ours do), and the
+ * position it gives the node is this node's on the map. With mesh_lock held. */
+static void phone_toradio(const uint8_t *pb, size_t n)
+{
+    pb_rd_t r = pb_rd(pb, n);
+    uint32_t f; int wt;
+    while (pb_next(&r, &f, &wt)) {
+        if (f != 1 || wt != PB_LEN) { pb_skip(&r, wt); continue; }    /* ToRadio.packet */
+        pb_rd_t k = pb_sub(&r, NULL, NULL);
+        uint32_t g; int kw, to = 0, id = 0, port = 0, channel = 0;
+        const uint8_t *pay = NULL;
+        size_t paylen = 0;
+        while (pb_next(&k, &g, &kw)) {
+            if (g == 2 && kw == PB_FIX32) to = (int)pb_fix32(&k);
+            else if (g == 3 && kw == PB_VARINT) channel = (int)pb_varint(&k);
+            else if (g == 6 && kw == PB_FIX32) id = (int)pb_fix32(&k);
+            else if (g == 4 && kw == PB_LEN) {
+                pb_rd_t d = pb_sub(&k, NULL, NULL);
+                uint32_t h; int dw;
+                while (pb_next(&d, &h, &dw)) {
+                    if (h == 1 && dw == PB_VARINT) port = (int)pb_varint(&d);
+                    else if (h == 2 && dw == PB_LEN) pb_sub(&d, &pay, &paylen);
+                    else pb_skip(&d, dw);
+                }
+            } else pb_skip(&k, kw);
+        }
+        if (k.err || !pay) continue;
+        if (port == PORT_TEXT && paylen) {
+            mesh_msg_t *m = msg_add();
+            m->from = M->my_num; m->to = (uint32_t)to; m->id = (uint32_t)id; m->channel = channel;
+            m->time = plat_unix_time();
+            m->mine = true;
+            size_t c = paylen < MESH_TEXT_MAX ? paylen : MESH_TEXT_MAX;
+            memcpy(m->text, pay, c);
+            m->text[c] = 0;
+            changed();
+        } else if (port == PORT_POSITION && M->my_num) {
+            mesh_node_t *me = node_get(M->my_num, true);
+            if (me) { parse_position(pb_rd(pay, paylen), me); changed(); }
+        }
+    }
+}
 bool mesh_send_text(int channel, uint32_t to, const char *text)
 {
     size_t n = strlen(text);
@@ -394,6 +439,22 @@ static void flush_out(void)
         pb_wr_t t = pb_wr(top, sizeof top);
         pb_put_bytes(&t, 1, pkt, p.n);
         if (!d.err && !p.err && !t.err) send_toradio(top, t.n);
+        /* the other client (the phone app) never hears what we send through the node: hand it a
+         * copy, as the node would show its own message (from us, with the time) */
+        mesh_tap_fn tap = s_tap;
+        if (tap && !p.err) {
+            uint8_t own[MESH_TEXT_MAX + 64], fr[MESH_TEXT_MAX + 72];
+            pb_wr_t q = pb_wr(own, sizeof own);
+            pb_put_fix32(&q, 1, M->my_num);
+            pb_put_fix32(&q, 2, o[i].to);
+            if (o[i].channel) pb_put_varint(&q, 3, (uint32_t)o[i].channel);
+            pb_put_bytes(&q, 4, data, d.n);
+            pb_put_fix32(&q, 6, o[i].id);
+            pb_put_fix32(&q, 7, plat_unix_time());
+            pb_wr_t w = pb_wr(fr, sizeof fr);
+            pb_put_bytes(&w, 2, own, q.n);                    /* FromRadio.packet */
+            if (!q.err && !w.err) tap(fr, w.n);
+        }
     }
 }
 
