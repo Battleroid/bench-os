@@ -36,6 +36,11 @@ int plat_volumes(const plat_volume_t **out);       /* those present now */
 int plat_volumes_all(const plat_volume_t **out);   /* every volume that can appear (desktop icons) */
 bool plat_volume_present(const char *path);
 bool plat_volume_eject(const char *path);          /* removable volumes: unmount so it can be pulled */
+/* USB disk mode: the microSD card becomes a drive on the computer at the USB-C port (the console
+ * goes away meanwhile). It ends when the computer ejects it, or on plat_disk_mode_stop. */
+bool plat_disk_mode_start(char *err, size_t n);
+void plat_disk_mode_stop(void);
+bool plat_disk_mode(void);
 bool plat_volume_space(const char *path, uint64_t *total, uint64_t *free_bytes);
 void plat_restart(void);
 /* Memory and processor use for About This Computer. cpu[] is each core's busy percentage since

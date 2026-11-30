@@ -35,6 +35,7 @@
 
 static const char *TAG = "t5.usbc";
 
+
 static t5_usbc_mode_t s_mode = T5_USBC_CONSOLE;
 static void *s_card;
 static tinyusb_msc_storage_handle_t s_store;
@@ -198,6 +199,19 @@ static void handback_task(void *arg)
     vTaskDelete(NULL);
 }
 
+/* Bench OS: with no computer using the card for 20 s (unplugged, or a host that never mounted it),
+ * the card comes back. */
+static esp_timer_handle_t s_hostcheck;
+static int s_no_host;
+static void handback_task(void *arg);
+static void hostcheck_cb(void *arg)
+{
+    (void)arg;
+    if (s_mode != T5_USBC_STORAGE) { s_no_host = 0; return; }
+    s_no_host = tud_mounted() ? 0 : s_no_host + 1;
+    if (s_no_host == 4) xTaskCreatePinnedToCore(handback_task, "usbc.back", 8192, NULL, 5, NULL, 0);
+}
+
 static void timeout_cb(void *arg)
 {
     (void)arg;
@@ -314,4 +328,6 @@ void usbc_init(void)
     usbc_raw_init();
     const esp_timer_create_args_t a = { .callback = timeout_cb, .name = "usbc", .dispatch_method = ESP_TIMER_TASK };
     esp_timer_create(&a, &s_timer);
+    const esp_timer_create_args_t h = { .callback = hostcheck_cb, .name = "usbc.host", .dispatch_method = ESP_TIMER_TASK };
+    if (esp_timer_create(&h, &s_hostcheck) == ESP_OK) esp_timer_start_periodic(s_hostcheck, 5 * 1000 * 1000);
 }

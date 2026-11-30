@@ -263,15 +263,75 @@ static void vol_eject(void *arg)
         wm_alert_kind(WM_NOTE, "Ejected.", m, ok, 1, 0, NULL, NULL);
     } else wm_alert_kind(WM_STOP, "It couldn't be ejected.", "A file on it may still be open, for example by the recorder.", ok, 1, 0, NULL, NULL);
 }
+/* USB disk mode: the card as a drive on the computer at the USB-C port, with a small window that
+ * says so until the computer ejects it (or Stop Sharing) */
+static struct { wm_win_t *w; lv_timer_t *tick; } DM;
+static void dm_closed(wm_win_t *w) { (void)w; if (DM.tick) lv_timer_delete(DM.tick); memset(&DM, 0, sizeof DM); }
+static void dm_stop(lv_event_t *e) { (void)e; plat_disk_mode_stop(); }
+static void dm_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (plat_disk_mode()) return;
+    wm_close(DM.w);                                   /* ejected (or stopped): the card is back */
+    plat_sound("drop");
+}
+static void dm_window(void)
+{
+    if (DM.w) { wm_focus(DM.w); return; }
+    wm_win_cfg_t c = { .title = "USB Disk Mode", .x = -1, .w = 380, .h = 150, .app_name = "Desktop", .on_close = dm_closed };
+    DM.w = wm_window(&c);
+    lv_obj_t *b = wm_content(DM.w);
+    ui_flex(b, LV_FLEX_FLOW_COLUMN, 8, 10);
+    lv_obj_t *r = lv_obj_create(b);
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+    ui_flex(r, LV_FLEX_FLOW_ROW, 10, 0);
+    wm_icon(r, "sd", 32);
+    lv_obj_t *l = ui_label(r, "The microSD card is a drive on the computer at the USB-C port. Eject it there when you're done; "
+                              "Bench OS gets it back then.", T5F_BODY, C_INK);
+    lv_obj_set_width(l, PT(290));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_t *bt = lv_obj_create(b);
+    lv_obj_remove_style_all(bt);
+    lv_obj_set_size(bt, LV_PCT(100), LV_SIZE_CONTENT);
+    ui_flex(bt, LV_FLEX_FLOW_ROW, 8, 0);
+    lv_obj_set_flex_align(bt, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *hint = ui_label(bt, "Eject it on the computer first.", T5F_META, C_INK2);
+    lv_obj_set_flex_grow(hint, 1);
+    ui_button(bt, "Stop Sharing", false, dm_stop, NULL);
+    DM.tick = lv_timer_create(dm_tick, 500, NULL);
+    wm_fit_height(DM.w);
+}
+static void dm_answer(int button, void *arg)
+{
+    (void)arg;
+    if (button != 1) return;
+    char err[128];
+    if (!plat_disk_mode_start(err, sizeof err)) {
+        static const char *const ok[] = { "OK" };
+        wm_alert_kind(WM_STOP, "The card couldn't be shared.", err, ok, 1, 0, NULL, NULL);
+        return;
+    }
+    dm_window();
+}
+static void vol_share(void *arg)
+{
+    (void)arg;
+    static const char *const btns[] = { "Cancel", "Share" };
+    wm_alert_kind(WM_NOTE, "Share the microSD card over USB-C?",
+                  "It shows up as a drive on the computer connected to the USB-C port, and Bench OS can't use it until "
+                  "the computer ejects it.", btns, 2, 1, dm_answer, NULL);
+}
 static void vol_context(void *arg, int x, int y)
 {
     const plat_volume_t *v;
     int nv = plat_volumes_all(&v);
     bool removable = false;
     for (int i = 0; i < nv; i++) if (!strcmp(v[i].path, arg)) removable = v[i].removable;
+    bool sd = !strcmp(arg, "/sd");
     wm_item_t it[] = { { .label = "Open", .fn = vol_open, .arg = arg }, { .label = "Get Info...", .fn = vol_info, .arg = arg },
-                       { 0 }, { .label = "Eject", .fn = vol_eject, .arg = arg } };
-    wm_context_menu(it, removable ? 4 : 2, x, y);
+                       { 0 }, { .label = "Eject", .fn = vol_eject, .arg = arg }, { .label = "Share over USB-C...", .fn = vol_share, .arg = arg } };
+    wm_context_menu(it, removable ? (sd ? 5 : 4) : 2, x, y);
 }
 /* removable volumes: their icons follow what's plugged in */
 static void vol_poll(lv_timer_t *t)
@@ -280,6 +340,7 @@ static void vol_poll(lv_timer_t *t)
     const plat_volume_t *v;
     int nv = plat_volumes_all(&v);
     for (int i = 0; i < nv; i++) if (v[i].removable) wm_desktop_icon_show(v[i].label, plat_volume_present(v[i].path));
+    if (plat_disk_mode() && !DM.w) dm_window();          /* however it started, there's a way to stop it */
 }
 static void trash_context(void *arg, int x, int y)
 {

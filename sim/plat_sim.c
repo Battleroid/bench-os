@@ -471,3 +471,9 @@ void plat_maps_status(plat_map_status_t *s)
     }
     *s = s_maps;
 }
+
+/* USB disk mode: the simulator only keeps the state */
+static bool s_disk;
+bool plat_disk_mode_start(char *err, size_t n) { (void)err; (void)n; s_disk = true; return true; }
+void plat_disk_mode_stop(void) { s_disk = false; }
+bool plat_disk_mode(void) { return s_disk; }

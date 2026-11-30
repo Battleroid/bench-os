@@ -16,6 +16,7 @@
 #include "t5_ui/t5_ui.h"
 #include "t5_ui/plane.h"
 #include "t5_ui/ui_diag.h"
+#include "t5_usb/usb.h"
 #include "t5_display/t5_display.h"
 #include "t5kbd.h"
 #include "t5desk/wm.h"
@@ -205,6 +206,16 @@ static int cmd_gamekey(int argc, char **argv)
     uint32_t key = !strcmp(k, "esc") ? LV_KEY_ESC : !strcmp(k, "enter") ? LV_KEY_ENTER : !strcmp(k, "up") ? LV_KEY_UP
                  : !strcmp(k, "down") ? LV_KEY_DOWN : (uint32_t)(unsigned char)k[0];
     printf("GAMEKEY %s %s\n", k, raw_key_inject(key) ? "sent" : "no game has the keys");
+    return 0;
+}
+
+static int cmd_disk(int argc, char **argv)
+{
+    char err[128] = "";
+    bool ok;
+    if (argc > 1 && atoi(argv[1]) > 0) ok = t5_usbc_set_mode(T5_USBC_STORAGE, (uint32_t)atoi(argv[1])) == T5_OK;   /* disk SECONDS: with a timeout */
+    else ok = plat_disk_mode_start(err, sizeof err);
+    printf("DISK %s %s\n", ok ? "sharing" : "error", err);
     return 0;
 }
 
@@ -491,7 +502,6 @@ static int cmd_tasks(int argc, char **argv)
  * the serial API says (frame 0x94 0xC3, 16-bit big-endian length, then a ToRadio with
  * want_config_id, field 3), and hex-dump every frame that comes back. For building the codec
  * against real bytes. */
-#include "t5_usb/usb.h"
 static int cmd_meshcap(int argc, char **argv)
 {
     int secs = argc > 1 ? atoi(argv[1]) : 8;
@@ -651,6 +661,7 @@ void console_start(void)
         { .command = "maps", .help = "map download: maps LAT LON KM ZMIN ZMAX | maps stop | maps", .func = cmd_maps },
         { .command = "web", .help = "Web Sharing: web [start|stop]", .func = cmd_web },
         { .command = "gamekey", .help = "press a key for a game: gamekey esc|enter|up|down|CHAR", .func = cmd_gamekey },
+        { .command = "disk", .help = "USB disk mode: the card as a drive on the computer until it ejects it: disk [SECONDS]", .func = cmd_disk },
         { .command = "frames", .help = "the last frames: render time and redrawn area", .func = cmd_frames },
         { .command = "windows", .help = "list the open windows", .func = cmd_windows },
         { .command = "rx", .help = "receive a file in binary: rx PATH SIZE (tools/rxsend.py)", .func = cmd_rx },

@@ -10,6 +10,7 @@
 #include "t5_display/t5_display.h"
 #include "t5_storage/t5_storage.h"
 #include "t5_usb/usb.h"
+#include "t5desk/rec.h"
 #include "t5_camera/camera.h"
 #include "esp_vfs_fat.h"
 #include "t5_time/t5_time.h"
@@ -100,6 +101,19 @@ bool plat_volume_present(const char *path)
     if (!strcmp(path, "/sd")) return t5_storage_sd_state() == T5_SD_MOUNTED;
     return true;
 }
+bool plat_disk_mode_start(char *err, size_t n)
+{
+    if (t5_storage_sd_state() != T5_SD_MOUNTED) { snprintf(err, n, "There's no microSD card in the Tab5."); return false; }
+    if (rec_active()) { snprintf(err, n, "The Data Logger is writing to the card. Stop logging first."); return false; }
+    t5_err_t e = t5_usbc_set_mode(T5_USBC_STORAGE, 0);
+    if (e == T5_OK) return true;
+    if (e == T5_ERR_BUSY) snprintf(err, n, "Something is playing or recording sound (Media Player, Sound Recorder or a game). Stop it and try again.");
+    else snprintf(err, n, "A file on the card may be open (%s). Close what's using it and try again.", t5_err_str(e));
+    return false;
+}
+void plat_disk_mode_stop(void) { t5_usbc_set_mode(T5_USBC_CONSOLE, 0); }
+bool plat_disk_mode(void) { return t5_usbc_mode() == T5_USBC_STORAGE; }
+
 bool plat_volume_eject(const char *path)
 {
     if (!strcmp(path, "/usb")) return t5_usb_storage_eject() == T5_OK;
