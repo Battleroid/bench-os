@@ -154,6 +154,25 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "press") && sscanf(rest, "%d %d", &x1, &y1) == 2) { s_px = x1; s_py = y1; s_pressed = 1; run_ms(60); }
         else if (!strcmp(cmd, "move") && sscanf(rest, "%d %d", &x1, &y1) == 2) { s_px = x1; s_py = y1; run_ms(40); }
         else if (!strcmp(cmd, "release")) { s_pressed = 0; run_ms(60); }
+        else if (!strcmp(cmd, "icons")) {          /* every icon on a sheet, 64 pt and 16 pt, with its name */
+            int wm__icon_count(void); const char *wm__icon_name(int i);
+            lv_obj_t *sh = lv_obj_create(lv_layer_sys());
+            lv_obj_remove_style_all(sh);
+            lv_obj_set_size(sh, W, H);
+            lv_obj_set_style_bg_color(sh, lv_color_hex(0xdedede), 0);
+            lv_obj_set_style_bg_opa(sh, LV_OPA_COVER, 0);
+            for (int i = 0; i < wm__icon_count(); i++) {
+                int x = (i % 10) * 128, y = (i / 10) * 120;
+                lv_obj_t *ic = wm_icon(sh, wm__icon_name(i), 32);
+                lv_obj_set_pos(ic, x + 32, y + 8);
+                lv_obj_t *sm = wm_icon(sh, wm__icon_name(i), 8);
+                lv_obj_set_pos(sm, x + 104, y + 8);
+                lv_obj_t *l = lv_label_create(sh);
+                lv_label_set_text(l, wm__icon_name(i));
+                lv_obj_set_pos(l, x + 8, y + 80);
+            }
+            run_ms(300);
+        }
         else if (!strcmp(cmd, "rm")) { char r[256]; plat_path(rest, r, sizeof r); remove(r); }
         else if (!strcmp(cmd, "tap") && sscanf(rest, "%d %d", &x1, &y1) == 2) {
             s_px = x1; s_py = y1; s_pressed = 1; run_ms(80); s_pressed = 0; run_ms(120);

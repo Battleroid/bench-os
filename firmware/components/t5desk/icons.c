@@ -30,10 +30,22 @@ static const int8_t pg_sd[] = { 8, 4, 20, 4, 25, 9, 25, 28, 8, 28 };
 static const int8_t pg_trash[] = { 8, 10, 24, 10, 22, 28, 10, 28 };
 static const int8_t pg_pencil[] = { 14, 27, 16, 21, 25, 12, 28, 15, 19, 24 };
 static const int8_t pg_play[] = { 13, 12, 13, 20, 19, 16 };
-static const int8_t pg_tab[] = { 4, 8, 4, 6, 13, 6, 15, 8 };
+/* a folder seen from the front, OS 9 style: one silhouette, its tab joined to its back, then a
+ * lighter front flap */
+static const int8_t pg_folder[] = { 3, 7, 5, 5, 12, 5, 14, 7, 28, 7, 28, 26, 3, 26 };
+static const int8_t pg_flap[] = { 3, 11, 28, 11, 28, 26, 3, 26 };
+/* a drive in slight perspective: top face, right side (the front is a rect) */
+static const int8_t pg_hd_top[] = { 3, 12, 7, 8, 29, 8, 25, 12 };
+static const int8_t pg_hd_side[] = { 25, 12, 29, 8, 29, 19, 25, 23 };
+/* the generic application: a diamond */
+static const int8_t pg_diamond[] = { 16, 3, 29, 16, 16, 29, 3, 16 };
+static const int8_t pg_diamond_in[] = { 16, 9, 23, 16, 16, 23, 9, 16 };
+/* a page's folded corner */
+static const int8_t pg_dogear[] = { 20, 3, 25, 8, 20, 8 };
 
-static const op_t IC_FILES[] = { P(pg_tab, 0xb9c6ff, 0), R(4, 8, 24, 19, 0xb9c6ff, 0), R(7, 12, 18, 12, 0xffffff, 0),
-    L(10, 16, 22, 16, 0, 10), L(10, 19, 22, 19, 0, 10), END };
+/* Files: a folder with a page standing up out of it */
+static const op_t IC_FILES[] = { P(pg_folder, 0x8a8aee, 0x22226a), R(9, 3, 15, 13, 0xffffff, 0), L(12, 6, 21, 6, 0x808080, 10),
+    L(12, 9, 21, 9, 0x808080, 10), P(pg_flap, 0xacacff, 0x22226a), L(4, 12, 27, 12, 0xdedeff, 10), L(4, 25, 27, 25, 0x7272d6, 10), END };
 static const op_t IC_DASH[] = { R(3, 5, 26, 22, 0xdedede, 0), R(3, 5, 26, 5, 0xc4c4c4, 0), R(6, 13, 20, 11, 0xeeeeee, 0x808080),
     L(7, 22, 11, 18, 0x1f3fd6, 20), L(11, 18, 14, 20, 0x1f3fd6, 20), L(14, 20, 19, 14, 0x1f3fd6, 20), L(19, 14, 25, 18, 0x1f3fd6, 20), END };
 static const op_t IC_REC[] = { R(4, 6, 24, 20, 0xdedede, 0), C(12, 16, 5, 0xc42d16, 0), L(20, 12, 25, 12, 0, 10),
@@ -53,22 +65,25 @@ static const op_t IC_EDITOR[] = { P(pg_doc, 0xffffff, 0), L(10, 12, 19, 12, 0x80
     L(10, 18, 17, 18, 0x808080, 10), P(pg_pencil, 0xffd23f, 0), END };
 static const op_t IC_PANELS[] = { R(3, 5, 26, 22, 0xdedede, 0), L(9, 8, 9, 24, 0x808080, 10), L(16, 8, 16, 24, 0x808080, 10),
     L(23, 8, 23, 24, 0x808080, 10), R(6, 11, 6, 4, 0x1f3fd6, 0), R(13, 17, 6, 4, 0x1f3fd6, 0), R(20, 13, 6, 4, 0x1f3fd6, 0), END };
-static const op_t IC_INTERNAL[] = { R(3, 9, 26, 15, 0xc4c4c4, 0), L(3, 20, 29, 20, 0x808080, 10), R(22, 21, 4, 2, 0x0b7a5c, NONE),
-    L(7, 12, 7, 17, 0x808080, 10), L(10, 12, 10, 17, 0x808080, 10), L(13, 12, 13, 17, 0x808080, 10), END };
+/* a hard disk: a gray box in slight perspective, its slot and a green light on the front */
+static const op_t IC_INTERNAL[] = { P(pg_hd_top, 0xececec, 0), P(pg_hd_side, 0x9a9a9a, 0), R(3, 12, 23, 12, 0xcdcdcd, 0),
+    L(4, 13, 24, 13, 0xffffff, 10), L(10, 18, 22, 18, 0x7a7a7a, 10), R(5, 19, 3, 2, 0x2ec26a, NONE), END };
 static const op_t IC_SD[] = { P(pg_sd, 0x3a3a3a, 0), R(11, 6, 2, 5, 0xffd23f, NONE), R(14, 6, 2, 5, 0xffd23f, NONE),
     R(17, 6, 2, 5, 0xffd23f, NONE), R(10, 15, 13, 9, 0xdedede, 0), END };
 static const op_t IC_USB[] = { R(11, 4, 10, 8, 0xdedede, 0), R(13, 6, 2, 2, 0, NONE), R(17, 6, 2, 2, 0, NONE),
     R(9, 12, 14, 17, 0x1f3fd6, 0), END };
 static const op_t IC_TRASH[] = { P(pg_trash, 0xc4c4c4, 0), R(6, 7, 20, 3, 0xdedede, 0), R(13, 5, 6, 2, 0xdedede, 0),
     L(12, 13, 13, 25, 0x808080, 10), L(16, 13, 16, 25, 0x808080, 10), L(20, 13, 19, 25, 0x808080, 10), END };
-static const op_t IC_FOLDER[] = { P(pg_tab, 0x9a9aff, 0), R(4, 8, 24, 19, 0x9a9aff, 0), L(5, 10, 27, 10, 0xd8d8ff, 10), END };
-static const op_t IC_DOC[] = { P(pg_doc, 0xffffff, 0), L(10, 12, 22, 12, 0x808080, 10), L(10, 15, 22, 15, 0x808080, 10),
+static const op_t IC_FOLDER[] = { P(pg_folder, 0x8a8aee, 0x22226a), P(pg_flap, 0xacacff, 0x22226a), L(4, 12, 27, 12, 0xdedeff, 10),
+    L(4, 25, 27, 25, 0x7272d6, 10), END };
+static const op_t IC_DOC[] = { P(pg_doc, 0xffffff, 0), P(pg_dogear, 0xd0d0d0, 0), L(10, 12, 22, 12, 0x808080, 10), L(10, 15, 22, 15, 0x808080, 10),
     L(10, 18, 22, 18, 0x808080, 10), L(10, 21, 18, 21, 0x808080, 10), END };
 /* a processor: a dark square with pins on every side */
 static const op_t IC_CHIP[] = { L(11, 4, 11, 28, 0x808080, 14), L(16, 4, 16, 28, 0x808080, 14), L(21, 4, 21, 28, 0x808080, 14),
     L(4, 11, 28, 11, 0x808080, 14), L(4, 16, 28, 16, 0x808080, 14), L(4, 21, 28, 21, 0x808080, 14),
     R(7, 7, 18, 18, 0x3a3a3a, 0), R(11, 11, 10, 10, 0x5a5a5a, NONE), C(10, 10, 1, 0xdedede, NONE), END };
-static const op_t IC_APP[] = { R(5, 5, 22, 22, 0xdedede, 0), R(9, 9, 14, 14, 0x1f3fd6, 0), END };
+/* an application, as OS 9 drew a generic one: a diamond */
+static const op_t IC_APP[] = { P(pg_diamond, 0xd6d6d6, 0), P(pg_diamond_in, 0x5a6ee8, 0), L(16, 5, 27, 16, 0xffffff, 10), END };
 static const op_t IC_LUA[] = { P(pg_doc, 0xffffff, 0), C(16, 18, 6, 0x1f3fd6, 0), C(20, 14, 2, 0xffffff, NONE), END };
 static const op_t IC_CHART[] = { P(pg_doc, 0xffffff, 0), L(10, 24, 14, 18, 0x1f3fd6, 15), L(14, 18, 17, 21, 0x1f3fd6, 15),
     L(17, 21, 22, 13, 0x1f3fd6, 15), END };
@@ -104,8 +119,9 @@ static const int8_t pg_fold[] = { 5, 5, 27, 5, 27, 21, 21, 27, 5, 27 };
 static const int8_t pg_corner[] = { 21, 27, 21, 21, 27, 21 };
 static const int8_t pg_mount[] = { 6, 24, 13, 14, 18, 20, 21, 17, 26, 24 };
 static const int8_t pg_handle[] = { 18, 20, 21, 18, 28, 26, 26, 28 };
-static const op_t IC_APPS[] = { P(pg_tab, 0x9a9aff, 0), R(4, 8, 24, 19, 0x9a9aff, 0), R(8, 13, 5, 5, 0xffd23f, 0), R(14, 13, 5, 5, 0x45d6a5, 0),
-    R(20, 13, 5, 5, 0xc42d16, 0), R(8, 19, 5, 5, 0x1f3fd6, 0), R(14, 19, 5, 5, 0xffffff, 0), END };
+static const op_t IC_APPS[] = { P(pg_folder, 0x8a8aee, 0x22226a), P(pg_flap, 0xacacff, 0x22226a), L(4, 12, 27, 12, 0xdedeff, 10),
+    R(8, 14, 5, 5, 0xffd23f, 0), R(14, 14, 5, 5, 0x45d6a5, 0), R(20, 14, 5, 5, 0xc42d16, 0), R(8, 20, 5, 4, 0x1f3fd6, 0),
+    R(14, 20, 5, 4, 0xffffff, 0), END };
 static const op_t IC_CALC[] = { R(7, 3, 19, 26, 0xc4c4c4, 0), R(10, 6, 13, 6, 0x9fb59a, 0), R(10, 15, 3, 3, 0xffffff, 0), R(15, 15, 3, 3, 0xffffff, 0),
     R(20, 15, 3, 3, 0xffd23f, 0), R(10, 20, 3, 3, 0xffffff, 0), R(15, 20, 3, 3, 0xffffff, 0), R(20, 20, 3, 3, 0xffd23f, 0),
     R(10, 25, 8, 2, 0xffffff, 0), R(20, 25, 3, 2, 0x1f3fd6, 0), END };
@@ -213,6 +229,17 @@ static void draw_ops(lv_layer_t *layer, const op_t *ops, float s, int ox, int oy
                 t.p[2] = (lv_point_precise_t){ ox + o->pts[2 * i + 2] * s, oy + o->pts[2 * i + 3] * s };
                 lv_draw_triangle(layer, &t);
             }
+            if (!shadow && o->npts > 3) {        /* the fan's inner edges, anti-aliased on both sides, left faint seams */
+                lv_draw_line_dsc_t f;
+                lv_draw_line_dsc_init(&f);
+                f.color = col(fill);
+                f.width = LV_MAX(1, (int32_t)(s + 0.5f));
+                for (int i = 2; i + 1 < o->npts; i++) {
+                    f.p1 = (lv_point_precise_t){ ox + o->pts[0] * s, oy + o->pts[1] * s };
+                    f.p2 = (lv_point_precise_t){ ox + o->pts[2 * i] * s, oy + o->pts[2 * i + 1] * s };
+                    lv_draw_line(layer, &f);
+                }
+            }
             if (!shadow) {
                 lv_draw_line_dsc_t d;
                 lv_draw_line_dsc_init(&d);
@@ -300,6 +327,8 @@ static lv_draw_buf_t *png_render(const char *dev_path, int px)
 #endif
 }
 
+int wm__icon_count(void) { return (int)(sizeof ICONS / sizeof ICONS[0]); }     /* the sim's icon sheet */
+const char *wm__icon_name(int i) { return i >= 0 && i < wm__icon_count() ? ICONS[i].name : NULL; }
 bool wm__icon_buf(const void *buf)
 {
     for (int i = 0; i < s_ncache; i++) if (s_cache[i].buf == buf) return true;
