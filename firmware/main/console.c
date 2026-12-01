@@ -194,6 +194,7 @@ static int cmd_web(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "stop")) plat_web_stop();
     else if (argc > 1 && !strcmp(argv[1], "start")) {
         plat_web_allow_upload(plat_setting_get("web_upload", 0));     /* as the Web Sharing window has it */
+        plat_web_allow_mesh(plat_setting_get("web_mesh", 0));
         if (!plat_web_start(true, true, err, sizeof err)) printf("WEB error: %s\n", err);
     }
     plat_web_status_t st;

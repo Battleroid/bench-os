@@ -88,6 +88,7 @@ static bool start(char *err, size_t n)
 {
     if (net() == NET_HOTSPOT) plat_hotspot(true);
     plat_web_allow_upload(plat_setting_get("web_upload", 0) && plat_setting_get("web_files", 1));
+    plat_web_allow_mesh(plat_setting_get("web_mesh", 0));
     return plat_web_start(plat_setting_get("web_files", 1), plat_setting_get("web_metrics", 1), err, n);
 }
 static void stop(void)
@@ -144,7 +145,7 @@ static void web_open(const char *arg)
 {
     (void)arg;
     if (W.w) { wm_focus(W.w); return; }
-    wm_win_cfg_t c = { .title = "Web Sharing", .x = -1, .w = 400, .h = 300, .app_name = "Web Sharing", .on_close = closed };
+    wm_win_cfg_t c = { .title = "Web Sharing", .x = -1, .w = 560, .h = 300, .app_name = "Web Sharing", .on_close = closed };
     W.w = wm_window(&c);
     lv_obj_t *b = wm_content(W.w);
     ui_flex(b, LV_FLEX_FLOW_COLUMN, 6, 10);
@@ -157,7 +158,7 @@ static void web_open(const char *arg)
     lv_obj_t *col = lv_obj_create(top);
     lv_obj_remove_style_all(col);
     lv_obj_set_height(col, LV_SIZE_CONTENT);
-    lv_obj_set_width(col, PT(320));
+    lv_obj_set_width(col, PT(480));
     ui_flex(col, LV_FLEX_FLOW_COLUMN, 2, 0);
     W.state = wrapped(col, T5F_BODY, C_INK, 0);
     W.addr = ui_label(col, "", T5F_UI, C_S1);
@@ -171,19 +172,25 @@ static void web_open(const char *arg)
     lv_obj_t *slot = ui_labeled(g, "Share on:", 80);
     W.net = ui_popup(slot, items, 2, net(), 190, on_net, NULL);
     wm_help(W.net, "Share on", "The Wi-Fi network the Tab5 has joined, or a network of its own (a hotspot, with a password) for when there's no router around.");
-    W.hs = wrapped(g, T5F_META, C_INK, 340);
+    W.hs = wrapped(g, T5F_META, C_INK, 500);
 
     g = ui_group(b, "Share", false);
-    ui_check(g, "The microSD card's files (browse and download)", plat_setting_get("web_files", 1), on_check, (void *)"web_files");
-    ui_check(g, "Let visitors add and delete files on the card", plat_setting_get("web_upload", 0), on_check, (void *)"web_upload");
-    ui_check(g, "Readings: a live page, and JSON for scripts", plat_setting_get("web_metrics", 1), on_check, (void *)"web_metrics");
-    ui_check(g, "Start Web Sharing when the Tab5 starts", plat_setting_get("web_boot", 0), on_check, (void *)"web_boot");
+    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW_WRAP);              /* two columns: the window stays on screen */
+    static const struct { const char *label, *key; int def; } CH[] = {
+        { "The card's files: browse, download", "web_files", 1 },
+        { "Visitors may add and delete files", "web_upload", 0 },
+        { "Readings: a live page, and JSON", "web_metrics", 1 },
+        { "Mesh: messages, map and position", "web_mesh", 0 },
+        { "Start Web Sharing at startup", "web_boot", 0 },
+    };
+    for (size_t i = 0; i < sizeof CH / sizeof CH[0]; i++)
+        lv_obj_set_width(ui_check(g, CH[i].label, plat_setting_get(CH[i].key, CH[i].def), on_check, (void *)CH[i].key), LV_PCT(50));
     lv_obj_t *row = lv_obj_create(b);
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
     ui_flex(row, LV_FLEX_FLOW_ROW, 8, 0);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    W.note = wrapped(row, T5F_META, C_INK2, 270);
+    W.note = wrapped(row, T5F_META, C_INK2, 420);
     W.btn = ui_button(row, "Start", true, on_btn, NULL);
     W.tick = lv_timer_create(on_tick, 1000, NULL);
     refresh();

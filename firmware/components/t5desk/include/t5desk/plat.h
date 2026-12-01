@@ -95,6 +95,7 @@ void plat_hotspot_status(plat_hotspot_t *s);   /* pass is for the screen only: n
 typedef struct { bool running, files, metrics; uint32_t requests; char ip[16], hotspot_ip[16]; } plat_web_status_t;
 bool plat_web_start(bool files, bool metrics, char *err, size_t n);
 void plat_web_allow_upload(bool on);           /* visitors may add new files to the card (never change or delete one) */
+void plat_web_allow_mesh(bool on);             /* the Mesh page: messages, nodes, the node's position and the map's tiles */
 void plat_web_stop(void);
 void plat_web_status(plat_web_status_t *s);
 /* The Bluetooth bridge (ble_bridge.c): the Meshtastic phone app uses the node on the USB-A port

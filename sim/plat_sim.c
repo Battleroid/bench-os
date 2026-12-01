@@ -457,6 +457,7 @@ bool plat_web_start(bool files, bool metrics, char *err, size_t n)
 }
 void plat_web_stop(void) { s_web.running = false; }
 void plat_web_allow_upload(bool on) { (void)on; }
+void plat_web_allow_mesh(bool on) { (void)on; }
 /* the microSD card: a made-up 32 GB one. Formatting only waits a moment: it never erases sim/root. */
 void plat_card_info(plat_card_t *c)
 {

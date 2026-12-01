@@ -2,7 +2,10 @@
 // live readings and charts of the ones the visitor ticks, the microSD card's files (browse and
 // download; adding new files only when the Tab5 allows uploads, never changing or deleting any),
 // and JSON for scripts: /api/metrics (every channel's latest reading and the system's state) and
-// /api/history (a channel's recent samples). Off until the Web Sharing app starts it.
+// /api/history (a channel's recent samples). When the Tab5 shares the mesh (its own switch, off at
+// first, since it shows where the node is): a Mesh page with the node, the phone's Bluetooth link,
+// messages, nodes and a map from the card's tiles, fed by /api/mesh and /tiles/Z/X/Y. Off until the
+// Web Sharing app starts it.
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,9 +20,11 @@
 #include "t5desk/plat.h"
 #include "t5desk/tsdb.h"
 #include "t5desk/rec.h"
+#include "t5desk/mesh.h"
+#include "t5desk/maptile.h"
 
 static httpd_handle_t s_srv;
-static bool s_files, s_metrics, s_upload;
+static bool s_files, s_metrics, s_upload, s_mesh;
 static volatile uint32_t s_requests;
 
 /* ---- helpers ------------------------------------------------------------------------------ */
@@ -78,11 +83,12 @@ static esp_err_t refuse(httpd_req_t *r, const char *status, const char *msg);
 
 
 /* ---- the pages: Home, Readings, Thermal, Files, each with the same header ------------------------ */
-enum { PG_HOME, PG_READINGS, PG_FILES, PG_THERMAL };
+enum { PG_HOME, PG_READINGS, PG_FILES, PG_THERMAL, PG_MESH };
 static void page(httpd_req_t *r, int which, const char *body)
 {
     httpd_resp_set_type(r, "text/html; charset=utf-8");
-    static const char *const TITLE[] = { "Bench OS", "Bench OS \xc2\xb7 Readings", "Bench OS \xc2\xb7 microSD", "Bench OS \xc2\xb7 Thermal" };
+    static const char *const TITLE[] = { "Bench OS", "Bench OS \xc2\xb7 Readings", "Bench OS \xc2\xb7 microSD", "Bench OS \xc2\xb7 Thermal",
+                                         "Bench OS \xc2\xb7 Mesh" };
     char b[160];
     snprintf(b, sizeof b, "<!doctype html><html><head><meta charset=utf-8><title>%s</title>", TITLE[which]);
     httpd_resp_sendstr_chunk(r, b);
@@ -92,6 +98,7 @@ static void page(httpd_req_t *r, int which, const char *body)
     httpd_resp_sendstr_chunk(r, b);
     if (s_metrics) { snprintf(b, sizeof b, "<a href='/readings'%s>Readings</a>", which == PG_READINGS ? " class=on" : ""); httpd_resp_sendstr_chunk(r, b); }
     if (s_metrics) { snprintf(b, sizeof b, "<a href='/thermal'%s>Thermal</a>", which == PG_THERMAL ? " class=on" : ""); httpd_resp_sendstr_chunk(r, b); }
+    if (s_mesh) { snprintf(b, sizeof b, "<a href='/mesh'%s>Mesh</a>", which == PG_MESH ? " class=on" : ""); httpd_resp_sendstr_chunk(r, b); }
     if (s_files) { snprintf(b, sizeof b, "<a href='/files/'%s>Files</a>", which == PG_FILES ? " class=on" : ""); httpd_resp_sendstr_chunk(r, b); }
     httpd_resp_sendstr_chunk(r, "</nav></header><main>");
     httpd_resp_sendstr_chunk(r, body);
@@ -112,6 +119,142 @@ static esp_err_t h_thermal_page(httpd_req_t *r)
     if (!s_metrics) return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "Readings aren't shared");
     page(r, PG_THERMAL, THERMAL);
     return ESP_OK;
+}
+
+/* ---- the Mesh page, /api/mesh?v=VERSION and /tiles/Z/X/Y ------------------------------------------
+ * /api/mesh: the node, the phone's link, channels, nodes and the last 50 messages. Asked with the
+ * version it last saw, it answers only the small part that changes without one (the time, the
+ * phone's link) and "same":true. No Access-Control header: other sites can't read the position. */
+static esp_err_t h_mesh_page(httpd_req_t *r)
+{
+    s_requests++;
+    if (!s_mesh) return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "The mesh isn't shared");
+    page(r, PG_MESH, MESH);
+    return ESP_OK;
+}
+static void map_info(int *zmin, int *zmax, char *credit, size_t n)
+{
+    *zmin = *zmax = 0;
+    credit[0] = 0;
+    if (!plat_volume_present("/sd")) return;
+    for (int z = 18; z >= 1; z--) {
+        char p[48];
+        snprintf(p, sizeof p, MAPS_DIR "/%d", z);
+        struct stat st;
+        if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) { if (!*zmax) *zmax = z; *zmin = z; }
+    }
+    FILE *f = fopen(MAPS_DIR "/credit.txt", "r");
+    if (f) {
+        if (fgets(credit, (int)n, f)) credit[strcspn(credit, "\r\n")] = 0;
+        fclose(f);
+    }
+}
+typedef struct { mesh_t m; char b[900], t[1500], n1[260], n2[64], n3[80]; } mesh_scratch_t;
+static esp_err_t h_mesh(httpd_req_t *r)
+{
+    s_requests++;
+    if (!s_mesh) return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "The mesh isn't shared");
+    char q[32], vv[16] = "";
+    if (httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK) httpd_query_key_value(q, "v", vv, sizeof vv);
+    mesh_scratch_t *s = heap_caps_malloc(sizeof *s, MALLOC_CAP_SPIRAM);
+    if (!s) return httpd_resp_send_500(r);
+    mesh_t *m = &s->m;
+    mesh_lock();                                         /* a copy: a slow visitor never holds up the mesh */
+    memcpy(m, mesh_get(), sizeof *m);
+    uint32_t ver = mesh_version();
+    mesh_unlock();
+    plat_ble_status_t bs;
+    plat_ble_bridge_status(&bs);
+    httpd_resp_set_type(r, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    static const char *const ST[] = { "none", "connecting", "ready" };
+    json_str(s->n1, sizeof s->n1, m->status);
+    json_str(s->n2, sizeof s->n2, m->firmware);
+    snprintf(s->b, sizeof s->b, "{\"v\":%lu,\"now\":%lu,\"state\":\"%s\",\"status\":%s,\"firmware\":%s,\"my\":%lu,\"unit\":\"%s\",\"rx\":%lu,"
+             "\"ble\":{\"on\":%s,\"ready\":%s,\"connected\":%s,\"to\":%lu,\"from\":%lu}",
+             (unsigned long)ver, (unsigned long)plat_unix_time(), ST[m->state <= MESH_READY ? m->state : 0], s->n1, s->n2,
+             (unsigned long)m->my_num, tsdb_temp_unit(), (unsigned long)m->rx_packets, bs.on ? "true" : "false",
+             bs.ready ? "true" : "false", bs.connected ? "true" : "false", (unsigned long)bs.to_phone, (unsigned long)bs.from_phone);
+    httpd_resp_sendstr_chunk(r, s->b);
+    if (vv[0] && strtoul(vv, NULL, 10) == ver) {
+        heap_caps_free(s);
+        httpd_resp_sendstr_chunk(r, ",\"same\":true}");
+        return httpd_resp_sendstr_chunk(r, NULL);
+    }
+    int zmin, zmax;
+    map_info(&zmin, &zmax, s->t, sizeof s->t);
+    json_str(s->n1, sizeof s->n1, s->t);
+    snprintf(s->b, sizeof s->b, ",\"map\":{\"zmin\":%d,\"zmax\":%d,\"credit\":%s},\"channels\":[", zmin, zmax, s->n1);
+    httpd_resp_sendstr_chunk(r, s->b);
+    for (int i = 0, k = 0; i < m->nchannels; i++) {
+        if (!m->channels[i].role) continue;
+        json_str(s->n1, sizeof s->n1, mesh_channel_name(m, m->channels[i].index));
+        snprintf(s->b, sizeof s->b, "%s{\"i\":%d,\"name\":%s}", k++ ? "," : "", m->channels[i].index, s->n1);
+        httpd_resp_sendstr_chunk(r, s->b);
+    }
+    httpd_resp_sendstr_chunk(r, "],\"nodes\":[");
+    for (int i = 0; i < m->nnodes; i++) {
+        const mesh_node_t *x = &m->nodes[i];
+        json_str(s->n1, sizeof s->n1, x->long_name);
+        json_str(s->n2, sizeof s->n2, x->short_name);
+        json_str(s->n3, sizeof s->n3, x->id);
+        int k = snprintf(s->b, sizeof s->b, "%s{\"num\":%lu,\"id\":%s,\"long\":%s,\"short\":%s,\"hw\":%d,\"role\":%d,\"heard\":%lu,\"snr\":%.2f,\"hops\":%d",
+                         i ? "," : "", (unsigned long)x->num, s->n3, s->n1, s->n2, x->hw_model, x->role, (unsigned long)x->last_heard,
+                         (double)x->snr, x->hops);
+        if (x->has_pos) k += snprintf(s->b + k, sizeof s->b - (size_t)k, ",\"pos\":[%ld,%ld,%ld,%lu,%d,%d,%d]", (long)x->lat_i, (long)x->lon_i,
+                                      (long)x->alt, (unsigned long)x->pos_time, x->sats, x->fix_type, x->loc_source);
+        else k += snprintf(s->b + k, sizeof s->b - (size_t)k, ",\"pos\":null");
+        if (x->has_dev) k += snprintf(s->b + k, sizeof s->b - (size_t)k, ",\"dev\":[%d,%.3f,%.2f,%.2f,%lu]", x->battery, (double)x->voltage,
+                                      (double)x->chan_util, (double)x->air_util, (unsigned long)x->uptime_s);
+        else k += snprintf(s->b + k, sizeof s->b - (size_t)k, ",\"dev\":null");
+        if (x->has_env) snprintf(s->b + k, sizeof s->b - (size_t)k, ",\"env\":[%.1f,%.1f,%.1f]}", (double)tsdb_temp(x->temp_c), (double)x->humidity,
+                                 (double)x->pressure_hpa);
+        else snprintf(s->b + k, sizeof s->b - (size_t)k, ",\"env\":null}");
+        httpd_resp_sendstr_chunk(r, s->b);
+    }
+    httpd_resp_sendstr_chunk(r, "],\"msgs\":[");
+    for (int i = m->nmsgs > 50 ? m->nmsgs - 50 : 0, k = 0; i < m->nmsgs; i++) {
+        const mesh_msg_t *g = &m->msgs[i];
+        snprintf(s->b, sizeof s->b, "%s{\"from\":%lu,\"to\":%lu,\"ch\":%d,\"t\":%lu,\"mine\":%s,\"ack\":%d,\"text\":", k++ ? "," : "",
+                 (unsigned long)g->from, (unsigned long)g->to, g->channel, (unsigned long)g->time, g->mine ? "true" : "false", g->ack);
+        httpd_resp_sendstr_chunk(r, s->b);
+        json_str(s->t, sizeof s->t, g->text);
+        httpd_resp_sendstr_chunk(r, s->t);
+        httpd_resp_sendstr_chunk(r, "}");
+    }
+    heap_caps_free(s);
+    httpd_resp_sendstr_chunk(r, "]}");
+    return httpd_resp_sendstr_chunk(r, NULL);
+}
+/* a map tile from the card (the Mesh app's downloads). Named .png, but USGS sends JPEG: the type
+ * comes from the first bytes. */
+static esp_err_t h_tile(httpd_req_t *r)
+{
+    s_requests++;
+    if (!s_mesh) return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "The mesh isn't shared");
+    int z, x, y;
+    char tail;
+    if (sscanf(r->uri, "/tiles/%d/%d/%d%c", &z, &x, &y, &tail) != 3 || z < 0 || z > 20 || x < 0 || y < 0 || x >= (1 << z) || y >= (1 << z))
+        return refuse(r, "400 Bad Request", "Not a tile");
+    if (!plat_volume_present("/sd")) return refuse(r, "404 Not Found", "");
+    char path[64];
+    snprintf(path, sizeof path, MAPS_DIR "/%d/%d/%d.png", z, x, y);
+    FILE *f = fopen(path, "rb");
+    if (!f) return refuse(r, "404 Not Found", "");        /* quietly: the map asks for tiles the card may not have */
+    enum { CH = 16 * 1024 };
+    unsigned char *buf = heap_caps_malloc(CH, MALLOC_CAP_SPIRAM);
+    if (!buf) { fclose(f); return httpd_resp_send_500(r); }
+    size_t k = fread(buf, 1, CH, f);
+    httpd_resp_set_type(r, k > 2 && buf[0] == 0xFF && buf[1] == 0xD8 ? "image/jpeg" : "image/png");
+    httpd_resp_set_hdr(r, "Cache-Control", "max-age=86400");
+    esp_err_t e = ESP_OK;
+    while (k > 0) {
+        if ((e = httpd_resp_send_chunk(r, (const char *)buf, (ssize_t)k)) != ESP_OK) break;
+        k = fread(buf, 1, CH, f);
+    }
+    fclose(f);
+    heap_caps_free(buf);
+    return e == ESP_OK ? httpd_resp_send_chunk(r, NULL, 0) : e;
 }
 
 /* ---- /api/thermal?fps=N : the thermal camera's newest picture, for the Thermal page ------------
@@ -205,10 +348,10 @@ static esp_err_t h_status(httpd_req_t *r)
     for (int i = 0; i < n; i++) { tsdb_info_t in; if (tsdb_info(i, &in) && in.live) live++; }
     snprintf(b, sizeof b, "\"data\":{\"total\":%llu,\"free\":%llu},\"wifi\":{\"ssid\":%s,\"ip\":\"%s\",\"rssi\":%d},"
              "\"hotspot\":{\"on\":%s,\"ssid\":%s,\"ip\":\"%s\",\"clients\":%d},"
-             "\"share\":{\"files\":%s,\"upload\":%s,\"readings\":%s,\"requests\":%lu},\"sensors\":{\"live\":%d,\"total\":%d}}",
+             "\"share\":{\"files\":%s,\"upload\":%s,\"readings\":%s,\"mesh\":%s,\"requests\":%lu},\"sensors\":{\"live\":%d,\"total\":%d}}",
              (unsigned long long)tot, (unsigned long long)fr, ssid, ws.state == PW_CONNECTED ? ws.ip : "", ws.rssi,
              hs.up ? "true" : "false", hss, hs.ip, hs.clients,
-             s_files ? "true" : "false", s_files && s_upload ? "true" : "false", s_metrics ? "true" : "false", (unsigned long)s_requests, live, n);
+             s_files ? "true" : "false", s_files && s_upload ? "true" : "false", s_metrics ? "true" : "false", s_mesh ? "true" : "false", (unsigned long)s_requests, live, n);
     httpd_resp_sendstr_chunk(r, b);
     return httpd_resp_sendstr_chunk(r, NULL);
 }
@@ -511,7 +654,7 @@ bool plat_web_start(bool files, bool metrics, char *err, size_t n)
     httpd_config_t c = HTTPD_DEFAULT_CONFIG();       /* every interface: the joined network and the hotspot */
     c.uri_match_fn = httpd_uri_match_wildcard;
     c.max_open_sockets = 4;
-    c.max_uri_handlers = 12;
+    c.max_uri_handlers = 16;
     c.lru_purge_enable = true;
     c.stack_size = 6144;
     c.core_id = 0;
@@ -529,11 +672,15 @@ bool plat_web_start(bool files, bool metrics, char *err, size_t n)
         { .uri = "/files*", .method = HTTP_GET, .handler = h_files },
         { .uri = "/upload*", .method = HTTP_POST, .handler = h_upload },
         { .uri = "/api/delete", .method = HTTP_POST, .handler = h_delete },
+        { .uri = "/mesh", .method = HTTP_GET, .handler = h_mesh_page },
+        { .uri = "/api/mesh", .method = HTTP_GET, .handler = h_mesh },
+        { .uri = "/tiles/*", .method = HTTP_GET, .handler = h_tile },
     };
     for (size_t i = 0; i < sizeof U / sizeof U[0]; i++) httpd_register_uri_handler(s_srv, &U[i]);
     return true;
 }
 void plat_web_allow_upload(bool on) { s_upload = on; }
+void plat_web_allow_mesh(bool on) { s_mesh = on; }
 void plat_web_stop(void)
 {
     if (s_srv) httpd_stop(s_srv);

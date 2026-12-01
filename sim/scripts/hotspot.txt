@@ -10,11 +10,11 @@ move 470 338
 release
 wait 400
 shot h03-own-off
-tap 707 608
+tap 1005 608
 wait 300
 shot h04-starting
 wait 2000
 shot h05-own-on
-tap 707 608
+tap 1005 608
 wait 400
 shot h06-stopped

@@ -53,6 +53,7 @@ Every reading goes into a time-series store that feeds:
   - **Home:** the device's status (battery, memory, storage, network).
   - **Readings:** live values, and charts of the ones you tick (5 minutes to 24 hours) with clock times, a shared tooltip, drag-to-zoom, and Export CSV for the ticked readings over the time shown.
   - **Thermal:** the thermal camera live, up to 8 pictures a second, with hottest, coldest and center readings.
+  - **Mesh:** the Meshtastic node (hardware, role, firmware, battery), the phone's Bluetooth link, its position, recent messages, the nodes it has heard, and a map from the card's tiles. It has its own switch, off at first, because it shows where the node is.
   - **Files:** browse the card, preview pictures, text and sound; upload by drag and drop and delete files and folders, if you allow changes on the Tab5.
   - JSON for scripts, too. It shares on the Wi-Fi network the Tab5 has joined, or on a network of the Tab5's own (a WPA2 hotspot whose name and password it shows) for when there's no router around.
 

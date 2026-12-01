@@ -3,6 +3,6 @@ wait 1800
 open web
 wait 500
 shot w01-off
-tap 757 500
+tap 1005 608
 wait 500
 shot w02-on
