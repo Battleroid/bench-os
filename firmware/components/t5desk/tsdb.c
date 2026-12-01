@@ -200,7 +200,11 @@ int tsdb_query(int ch, uint32_t from, uint32_t to, int max, tsdb_pt_t *out)
     chan_t *c = &s_ch[ch];
     plat_lock();
     int o = 0;
-    if (c->raw_count && raw_oldest(c) <= from) o = query_raw(c, from, to, max, out);
+    /* raw samples when they reach back to the window's start, or back to the oldest data there is
+     * (after a restart, before the raw ring has wrapped): finer than the buckets */
+    bool raw_all = c->raw_count && c->r10.count &&
+                   c->r10.b[(c->r10.head + c->r10.n - c->r10.count) % c->r10.n].t + c->r10.span > raw_oldest(c);
+    if (c->raw_count && (raw_oldest(c) <= from || raw_all)) o = query_raw(c, from, to, max, out);
     else if (to - from <= 8u * 3600 * 1000 && c->r10.count) o = query_ring(&c->r10, from, to, max, out);
     else o = query_ring(&c->r60, from, to, max, out);
     if (!o && c->raw_count) o = query_raw(c, from, to, max, out);   /* window newer than buckets */

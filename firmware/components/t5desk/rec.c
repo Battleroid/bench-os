@@ -1,8 +1,10 @@
-// Data recorder: tsdb channels to CSV files (see rec.h).
+// Data recorder: tsdb channels to CSV files (see rec.h). Rows gather in an 8 KB buffer that goes to
+// the file (and is synced) every 10 s or at 6 KB, so a log can run for days: memory use stays flat.
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include "lvgl.h"
 #include "t5desk/plat.h"
 #include "t5desk/rec.h"
@@ -57,7 +59,9 @@ static bool flush(void)
 {
     if (!R.f || !R.len) return true;
     size_t w = fwrite(R.buf, 1, R.len, R.f);
-    bool ok = w == R.len && fflush(R.f) == 0;
+    /* fflush hands the rows to the filesystem; fsync makes the card's directory record the new
+     * length too, so a log survives the power going (a flat battery days in) up to this flush */
+    bool ok = w == R.len && fflush(R.f) == 0 && fsync(fileno(R.f)) == 0;
     R.st.bytes += w;
     R.len = 0;
     R.last_flush = plat_ms();

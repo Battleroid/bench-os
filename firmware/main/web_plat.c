@@ -16,6 +16,7 @@
 #include "esp_timer.h"
 #include "t5desk/plat.h"
 #include "t5desk/tsdb.h"
+#include "t5desk/rec.h"
 
 static httpd_handle_t s_srv;
 static bool s_files, s_metrics, s_upload;
@@ -76,12 +77,12 @@ static const char *mime(const char *path)
 static esp_err_t refuse(httpd_req_t *r, const char *status, const char *msg);
 
 
-/* ---- the pages: Home, Readings, Files, each with the same header ------------------------------ */
-enum { PG_HOME, PG_READINGS, PG_FILES };
+/* ---- the pages: Home, Readings, Thermal, Files, each with the same header ------------------------ */
+enum { PG_HOME, PG_READINGS, PG_FILES, PG_THERMAL };
 static void page(httpd_req_t *r, int which, const char *body)
 {
     httpd_resp_set_type(r, "text/html; charset=utf-8");
-    static const char *const TITLE[] = { "Bench OS", "Bench OS \xc2\xb7 Readings", "Bench OS \xc2\xb7 microSD" };
+    static const char *const TITLE[] = { "Bench OS", "Bench OS \xc2\xb7 Readings", "Bench OS \xc2\xb7 microSD", "Bench OS \xc2\xb7 Thermal" };
     char b[160];
     snprintf(b, sizeof b, "<!doctype html><html><head><meta charset=utf-8><title>%s</title>", TITLE[which]);
     httpd_resp_sendstr_chunk(r, b);
@@ -90,6 +91,7 @@ static void page(httpd_req_t *r, int which, const char *body)
     snprintf(b, sizeof b, "<a href='/'%s>Home</a>", which == PG_HOME ? " class=on" : "");
     httpd_resp_sendstr_chunk(r, b);
     if (s_metrics) { snprintf(b, sizeof b, "<a href='/readings'%s>Readings</a>", which == PG_READINGS ? " class=on" : ""); httpd_resp_sendstr_chunk(r, b); }
+    if (s_metrics) { snprintf(b, sizeof b, "<a href='/thermal'%s>Thermal</a>", which == PG_THERMAL ? " class=on" : ""); httpd_resp_sendstr_chunk(r, b); }
     if (s_files) { snprintf(b, sizeof b, "<a href='/files/'%s>Files</a>", which == PG_FILES ? " class=on" : ""); httpd_resp_sendstr_chunk(r, b); }
     httpd_resp_sendstr_chunk(r, "</nav></header><main>");
     httpd_resp_sendstr_chunk(r, body);
@@ -103,6 +105,55 @@ static esp_err_t h_readings(httpd_req_t *r)
     if (!s_metrics) return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "Readings aren't shared");
     page(r, PG_READINGS, READINGS);
     return ESP_OK;
+}
+static esp_err_t h_thermal_page(httpd_req_t *r)
+{
+    s_requests++;
+    if (!s_metrics) return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "Readings aren't shared");
+    page(r, PG_THERMAL, THERMAL);
+    return ESP_OK;
+}
+
+/* ---- /api/thermal?fps=N : the thermal camera's newest picture, for the Thermal page ------------
+ * Asking wakes the camera (it rests when nobody looks) and raises its rate to N full pictures a
+ * second if it's slower (each picture is two of the sensor's half-frames). 32 x 24 temperatures,
+ * turned the way the Tab5's Thermal Camera shows them, in the unit chosen there. */
+static esp_err_t h_thermal(httpd_req_t *r)
+{
+    s_requests++;
+    if (!s_metrics) return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "Readings aren't shared");
+    char q[48], fv[8] = "4";
+    if (httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK) httpd_query_key_value(q, "fps", fv, sizeof fv);
+    int fps = atoi(fv);
+    if (fps < 1) fps = 1;
+    if (fps > 8) fps = 8;
+    bool limited = false;
+    if (plat_thermal_rate(0, &limited) < fps * 2) plat_thermal_rate(fps * 2, &limited);
+    float *px = heap_caps_malloc(PLAT_THERMAL_W * PLAT_THERMAL_H * sizeof(float), MALLOC_CAP_SPIRAM);
+    if (!px) return httpd_resp_send_500(r);
+    float ta = 0;
+    uint32_t seq = plat_thermal_frame(px, &ta);
+    httpd_resp_set_type(r, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    char b[200];
+    if (!seq) { heap_caps_free(px); return httpd_resp_sendstr(r, "{\"seq\":0}"); }
+    bool mir = plat_setting_get("th_mirror", 0), flip = plat_setting_get("th_flip", 1);
+    snprintf(b, sizeof b, "{\"seq\":%lu,\"w\":%d,\"h\":%d,\"unit\":\"%s\",\"ambient\":%.1f,\"fps\":%d,\"limited\":%s,\"px\":[",
+             (unsigned long)seq, PLAT_THERMAL_W, PLAT_THERMAL_H, tsdb_temp_unit(), (double)tsdb_temp(ta),
+             plat_thermal_rate(0, NULL) / 2, limited ? "true" : "false");
+    httpd_resp_sendstr_chunk(r, b);
+    char row[PLAT_THERMAL_W * 8 + 8];
+    for (int y = 0; y < PLAT_THERMAL_H; y++) {
+        int k = 0;
+        for (int x = 0; x < PLAT_THERMAL_W; x++) {
+            int sx = mir ? PLAT_THERMAL_W - 1 - x : x, sy = flip ? PLAT_THERMAL_H - 1 - y : y;
+            k += snprintf(row + k, sizeof row - (size_t)k, "%s%.1f", y || x ? "," : "", (double)tsdb_temp(px[sy * PLAT_THERMAL_W + sx]));
+        }
+        httpd_resp_sendstr_chunk(r, row);
+    }
+    heap_caps_free(px);
+    httpd_resp_sendstr_chunk(r, "]}");
+    return httpd_resp_sendstr_chunk(r, NULL);
 }
 
 /* ---- /api/status: the home page's numbers --------------------------------------------------- */
@@ -248,21 +299,28 @@ static esp_err_t h_history(httpd_req_t *r)
 {
     s_requests++;
     if (!s_metrics) return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "Readings aren't shared");
-    char q[96], id[40] = "", sv[12] = "600";
+    /* s: how far back it starts (seconds), to: how far back it ends (0, now), n: at most this many points */
+    char q[128], id[40] = "", sv[12] = "600", tv[12] = "0", nv[8] = "400";
     if (httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK) {
         httpd_query_key_value(q, "ch", id, sizeof id);
         httpd_query_key_value(q, "s", sv, sizeof sv);
+        httpd_query_key_value(q, "to", tv, sizeof tv);
+        httpd_query_key_value(q, "n", nv, sizeof nv);
     }
     int ch = tsdb_find(id);
     if (ch < 0) return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "No such channel (see /api/metrics for ids)");
-    int secs = atoi(sv);
+    tsdb_touch(ch);                                   /* charted on a web page: a resting sensor (the thermal camera) wakes */
+    int secs = atoi(sv), back = atoi(tv), maxp = atoi(nv);
     if (secs < 1) secs = 600;
     if (secs > 86400) secs = 86400;
-    enum { MAXP = 400 };
-    tsdb_pt_t *pts = heap_caps_malloc(MAXP * sizeof *pts, MALLOC_CAP_SPIRAM);
+    if (back < 0 || back >= secs) back = 0;
+    if (maxp < 10) maxp = 10;
+    if (maxp > 2000) maxp = 2000;
+    tsdb_pt_t *pts = heap_caps_malloc((size_t)maxp * sizeof *pts, MALLOC_CAP_SPIRAM);
     if (!pts) return httpd_resp_send_500(r);
     uint32_t now = (uint32_t)(esp_timer_get_time() / 1000), from = now > (uint32_t)secs * 1000 ? now - (uint32_t)secs * 1000 : 0;
-    int n = tsdb_query(ch, from, now, MAXP, pts);
+    uint32_t to = now > (uint32_t)back * 1000 ? now - (uint32_t)back * 1000 : 0;
+    int n = tsdb_query(ch, from, to, maxp, pts);
     httpd_resp_set_type(r, "application/json; charset=utf-8");
     httpd_resp_set_hdr(r, "Access-Control-Allow-Origin", "*");
     char b[128], js[48];
@@ -334,11 +392,66 @@ static esp_err_t refuse(httpd_req_t *r, const char *status, const char *msg)
     httpd_resp_set_type(r, "text/plain; charset=utf-8");
     return httpd_resp_sendstr(r, msg);
 }
+/* ---- POST /api/delete?p=PATH : a file, or a folder and everything in it, when the Tab5 allows changes */
+static int rm_tree(const char *path, int depth)
+{
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    if (!S_ISDIR(st.st_mode)) return remove(path) == 0 ? 1 : -1;
+    if (depth > 12) return -1;
+    DIR *d = opendir(path);
+    if (!d) return -1;
+    int n = 0;
+    struct dirent *de;
+    char child[300];
+    while ((de = readdir(d))) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        snprintf(child, sizeof child, "%s/%s", path, de->d_name);
+        int k = rm_tree(child, depth + 1);
+        if (k < 0) { closedir(d); return -1; }
+        n += k;
+    }
+    closedir(d);
+    return rmdir(path) == 0 ? n + 1 : -1;
+}
+static bool visitor_sent(httpd_req_t *r)          /* our own page's request: a form on another site can't add this header */
+{
+    return httpd_req_get_hdr_value_len(r, "X-Bench") > 0;
+}
+static esp_err_t h_delete(httpd_req_t *r)
+{
+    s_requests++;
+    if (!s_files || !s_upload) return refuse(r, "403 Forbidden", "Changing the card is turned off (Web Sharing, on the Tab5).");
+    if (!visitor_sent(r)) return refuse(r, "403 Forbidden", "Use the Files page to delete.");
+    if (!plat_volume_present("/sd")) return refuse(r, "404 Not Found", "No card in the Tab5.");
+    char q[300], rel[220] = "", path[240];
+    if (httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK) { httpd_query_key_value(q, "p", rel, sizeof rel); url_dec(rel); }
+    size_t rl = strlen(rel);
+    while (rl > 1 && rel[rl - 1] == '/') rel[--rl] = 0;           /* a folder's trailing slash */
+    if (rl < 2 || strstr(rel, "//") || !card_path(rel, path, sizeof path)) return refuse(r, "400 Bad Request", "That can't be deleted.");
+    for (const char *c = rel + 1; *c; c++)
+        if ((c[0] == '.' || c[0] == ' ') && (c[1] == '/' || !c[1])) return refuse(r, "400 Bad Request", "That can't be deleted.");
+    if (!strncasecmp(rel, "/apps", 5) && (rel[5] == '/' || !rel[5]))
+        return refuse(r, "403 Forbidden", "Apps can't be deleted from here: use USB disk mode or a card reader.");
+    rec_status_t rs;
+    rec_status(&rs);
+    char rp[140];
+    snprintf(rp, sizeof rp, "%s/", rs.path);
+    if (rs.active && !strncasecmp(rp, path, strlen(path)) && (rp[strlen(path)] == '/'))
+        return refuse(r, "409 Conflict", "The Data Logger is writing there. Stop logging first.");
+    int n = rm_tree(path, 0);
+    if (n < 0) return refuse(r, "500 Internal Server Error", "Not everything could be deleted (a file may be open).");
+    char b[48];
+    snprintf(b, sizeof b, "OK %d", n);
+    return httpd_resp_sendstr(r, b);
+}
+
 /* ---- POST /upload/PATH : a new file on the card, when the Tab5 allows it ------------------------- */
 static esp_err_t h_upload(httpd_req_t *r)
 {
     s_requests++;
     if (!s_files || !s_upload) return refuse(r, "403 Forbidden", "Uploads are turned off (Web Sharing, on the Tab5).");
+    if (!visitor_sent(r)) return refuse(r, "403 Forbidden", "Use the Files page to upload.");
     if (!plat_volume_present("/sd")) return refuse(r, "404 Not Found", "No card in the Tab5.");
     char rel[200];
     snprintf(rel, sizeof rel, "%s", r->uri + strlen("/upload"));
@@ -409,10 +522,13 @@ bool plat_web_start(bool files, bool metrics, char *err, size_t n)
         { .uri = "/readings", .method = HTTP_GET, .handler = h_readings },
         { .uri = "/api/status", .method = HTTP_GET, .handler = h_status },
         { .uri = "/api/ls", .method = HTTP_GET, .handler = h_ls },
+        { .uri = "/thermal", .method = HTTP_GET, .handler = h_thermal_page },
+        { .uri = "/api/thermal", .method = HTTP_GET, .handler = h_thermal },
         { .uri = "/api/metrics", .method = HTTP_GET, .handler = h_metrics },
         { .uri = "/api/history", .method = HTTP_GET, .handler = h_history },
         { .uri = "/files*", .method = HTTP_GET, .handler = h_files },
         { .uri = "/upload*", .method = HTTP_POST, .handler = h_upload },
+        { .uri = "/api/delete", .method = HTTP_POST, .handler = h_delete },
     };
     for (size_t i = 0; i < sizeof U / sizeof U[0]; i++) httpd_register_uri_handler(s_srv, &U[i]);
     return true;

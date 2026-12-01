@@ -1,5 +1,5 @@
 // Web Sharing: turns the Tab5's web server on or off and says where to find it. It shares the
-// microSD card's files (browse and download, and upload new ones if that's ticked) and the live
+// microSD card's files (browse and download, and add or delete files if that's ticked) and the live
 // readings (a page with charts, plus JSON at /api/metrics and /api/history for scripts). The server keeps running with the window closed,
 // like a control panel's setting; it's off after a restart unless "Start at startup" is ticked.
 // It shares on the joined Wi-Fi network, or on a network of the Tab5's own (the hotspot) for when
@@ -52,9 +52,9 @@ static void refresh(void)
     memset(hs.pass, 0, sizeof hs.pass);
     memset(b, 0, sizeof b);
     bool up = plat_setting_get("web_upload", 0) && plat_setting_get("web_files", 1);
-    if (own) lv_label_set_text(W.note, up ? "Phones may warn that this network has no internet: stay on it. Visitors can add files, not change any."
+    if (own) lv_label_set_text(W.note, up ? "Phones may warn that this network has no internet: stay on it. Visitors can add and delete files."
                                           : "Phones may warn that this network has no internet: stay on it. Nothing can be changed.");
-    else lv_label_set_text(W.note, up ? "Anyone on this network can see what's shared and add files, but not change any."
+    else lv_label_set_text(W.note, up ? "Anyone on this network can see what's shared, and add and delete files."
                                       : "Anyone on this network can see what's shared. Nothing can be changed.");
     if (s.running && own && !hs.on) {                                  /* Wi-Fi was turned off */
         lv_label_set_text(W.state, "Web Sharing is on, but Wi-Fi was turned off. Stop, then Start, to share again.");
@@ -175,7 +175,7 @@ static void web_open(const char *arg)
 
     g = ui_group(b, "Share", false);
     ui_check(g, "The microSD card's files (browse and download)", plat_setting_get("web_files", 1), on_check, (void *)"web_files");
-    ui_check(g, "Let visitors upload new files to the card", plat_setting_get("web_upload", 0), on_check, (void *)"web_upload");
+    ui_check(g, "Let visitors add and delete files on the card", plat_setting_get("web_upload", 0), on_check, (void *)"web_upload");
     ui_check(g, "Readings: a live page, and JSON for scripts", plat_setting_get("web_metrics", 1), on_check, (void *)"web_metrics");
     ui_check(g, "Start Web Sharing when the Tab5 starts", plat_setting_get("web_boot", 0), on_check, (void *)"web_boot");
     lv_obj_t *row = lv_obj_create(b);

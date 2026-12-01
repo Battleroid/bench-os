@@ -51,8 +51,9 @@ Every reading goes into a time-series store that feeds:
 - **Card Setup** shows the card (size, format, how full, speed) and initializes it: it erases a used card, or one the Tab5 can't read (new, exFAT or NTFS), and sets it up as FAT32. It asks first, and refuses while something is using the card.
 - **Web Sharing** serves the Tab5 to a browser over Wi-Fi:
   - **Home:** the device's status (battery, memory, storage, network).
-  - **Readings:** live values, and charts of the ones you tick (10 minutes to 24 hours) with a shared tooltip.
-  - **Files:** browse the card, preview pictures, text and sound, and upload by drag and drop if you allow it on the Tab5.
+  - **Readings:** live values, and charts of the ones you tick (5 minutes to 24 hours) with clock times, a shared tooltip, drag-to-zoom, and Export CSV for the ticked readings over the time shown.
+  - **Thermal:** the thermal camera live, up to 8 pictures a second, with hottest, coldest and center readings.
+  - **Files:** browse the card, preview pictures, text and sound; upload by drag and drop and delete files and folders, if you allow changes on the Tab5.
   - JSON for scripts, too. It shares on the Wi-Fi network the Tab5 has joined, or on a network of the Tab5's own (a WPA2 hotspot whose name and password it shows) for when there's no router around.
 
 **Apps**
