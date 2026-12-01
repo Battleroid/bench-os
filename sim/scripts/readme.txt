@@ -1,4 +1,4 @@
-# README previews (build with -DT5_OPEN_FONTS=ON): the desktop, apps, Mesh, About, the Open dialog
+# Sim versions of the README previews (build with -DT5_OPEN_FONTS=ON). The README itself uses shots from the device.
 wait 2200
 shot readme-1-desktop
 open thermal

@@ -14,9 +14,9 @@ It's built on ESP-IDF 6.1 and LVGL 9.6, and every icon, sound and pattern is dra
 | | |
 |---|---|
 | ![Thermal Camera](docs/images/2-thermal.png) | ![Applications](docs/images/3-applications.png) |
-| ![Mesh, with its map](docs/images/4-mesh.png) | ![About This Computer](docs/images/5-about.png) |
+| ![Mesh, with its messages](docs/images/4-mesh.png) | ![About This Computer](docs/images/5-about.png) |
 
-*Screenshots from the simulator, with the open fonts and made-up sensor and mesh data.*
+*Screenshots from a Tab5 running the classic fonts, installed locally as described below. Node names and the position are blotted out.*
 
 ## What it does
 
