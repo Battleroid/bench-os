@@ -42,7 +42,7 @@ static PSRAM_BSS struct {
     int n_updates;
     float rate, lo_t, hi_t;
     int pal, rng, spot;                     /* spot: index into d, -1 none */
-    bool frozen, mirror, flip, have;
+    bool frozen, mirror, flip, have, smooth;  /* smooth: the experimental doubled picture */
     uint16_t lut[256];
     uint8_t pal888[256][3];                 /* the same palette, for GIFs */
     char saved[64];
@@ -120,28 +120,67 @@ static void normalize(void)
     for (int i = 0; i < TW * TH; i++) { float v = (T.d[i] - lo) * k; s_g[i] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
 }
 
-/* Bilinear from 32 x 24 up to W x H, separable: first stretch each of the 24 sensor rows across
- * the width (8.8 fixed point), then each output row is one blend of two stretched rows, about a
- * third of the work of blending four pixels for every output pixel. Out to palette indices
- * (idx, a GIF frame) or to screen colors (rgb, with its stride in bytes). */
+/* "Smoother Picture" (experimental): the 32 x 24 picture doubled to 64 x 48 with a Catmull-Rom
+ * curve through each pixel and its neighbors, before the stretch below. It can't add detail the
+ * sensor doesn't see, but round things come out round instead of as bilinear's diamonds. Two
+ * separable passes, about 6,000 small sums: nothing next to drawing the picture. */
+#define TW2 (TW * 2)
+#define TH2 (TH * 2)
+static PSRAM_BSS uint8_t s_g2[TW2 * TH2];
+static float catmull(float p0, float p1, float p2, float p3, float t)
+{
+    return p1 + 0.5f * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+}
+static void doubled(void)
+{
+    static PSRAM_BSS float h[TH][TW2];
+    for (int x = 0; x < TW2; x++) {
+        float s = (x + 0.5f) / 2 - 0.5f;                           /* source x, at pixel centers */
+        int i = (int)floorf(s);
+        float t = s - i;
+        int a = LV_CLAMP(0, i - 1, TW - 1), b = LV_CLAMP(0, i, TW - 1), c = LV_CLAMP(0, i + 1, TW - 1), d = LV_CLAMP(0, i + 2, TW - 1);
+        for (int y = 0; y < TH; y++) {
+            const uint8_t *r = s_g + y * TW;
+            h[y][x] = catmull(r[a], r[b], r[c], r[d], t);
+        }
+    }
+    for (int y = 0; y < TH2; y++) {
+        float s = (y + 0.5f) / 2 - 0.5f;
+        int j = (int)floorf(s);
+        float t = s - j;
+        int a = LV_CLAMP(0, j - 1, TH - 1), b = LV_CLAMP(0, j, TH - 1), c = LV_CLAMP(0, j + 1, TH - 1), d = LV_CLAMP(0, j + 2, TH - 1);
+        for (int x = 0; x < TW2; x++) {
+            float v = catmull(h[a][x], h[b][x], h[c][x], h[d][x], t);
+            s_g2[y * TW2 + x] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5f);   /* the curve can overshoot: kept in range */
+        }
+    }
+}
+
+/* Bilinear from the picture (32 x 24, or 64 x 48 doubled) up to W x H, separable: first stretch
+ * each source row across the width (8.8 fixed point), then each output row is one blend of two
+ * stretched rows, about a third of the work of blending four pixels for every output pixel. Out
+ * to palette indices (idx, a GIF frame) or to screen colors (rgb, with its stride in bytes). */
 static void stretch(int W, int H, uint8_t *idx, uint8_t *rgb, int stride)
 {
-    static PSRAM_BSS uint16_t hrow[TH][MAXW];
+    static PSRAM_BSS uint16_t hrow[TH2][MAXW];
+    const uint8_t *g = s_g;
+    int sw = TW, sh = TH;
+    if (T.smooth) { doubled(); g = s_g2; sw = TW2; sh = TH2; }
     if (W > MAXW) W = MAXW;
     for (int x = 0; x < W; x++) {
-        int s = ((2 * x + 1) * TW * 256 / W - 256) / 2;        /* source x in 1/256ths, pixel centers */
+        int s = ((2 * x + 1) * sw * 256 / W - 256) / 2;        /* source x in 1/256ths, pixel centers */
         if (s < 0) s = 0;
-        if (s > (TW - 1) * 256) s = (TW - 1) * 256;
+        if (s > (sw - 1) * 256) s = (sw - 1) * 256;
         int i = s >> 8, f = s & 255;
-        if (i > TW - 2) { i = TW - 2; f = 256; }
-        for (int r = 0; r < TH; r++) hrow[r][x] = (uint16_t)(s_g[r * TW + i] * (256 - f) + s_g[r * TW + i + 1] * f);
+        if (i > sw - 2) { i = sw - 2; f = 256; }
+        for (int r = 0; r < sh; r++) hrow[r][x] = (uint16_t)(g[r * sw + i] * (256 - f) + g[r * sw + i + 1] * f);
     }
     for (int y = 0; y < H; y++) {
-        int s = ((2 * y + 1) * TH * 256 / H - 256) / 2;
+        int s = ((2 * y + 1) * sh * 256 / H - 256) / 2;
         if (s < 0) s = 0;
-        if (s > (TH - 1) * 256) s = (TH - 1) * 256;
+        if (s > (sh - 1) * 256) s = (sh - 1) * 256;
         int j = s >> 8, fy = s & 255;
-        if (j > TH - 2) { j = TH - 2; fy = 256; }
+        if (j > sh - 2) { j = sh - 2; fy = 256; }
         const uint16_t *a = hrow[j], *b = hrow[j + 1];
         if (idx) { uint8_t *d = idx + y * W; for (int x = 0; x < W; x++) d[x] = (uint8_t)((a[x] * (256 - fy) + b[x] * fy) >> 16); }
         if (rgb) { uint16_t *d = (uint16_t *)(rgb + y * stride); for (int x = 0; x < W; x++) d[x] = T.lut[(a[x] * (256 - fy) + b[x] * fy) >> 16]; }
@@ -352,11 +391,13 @@ static void set_view(void)
 {
     T.items[0].checked = T.mirror;
     T.items[1].checked = T.flip;
-    T.items[3].disabled = T.spot < 0;
-    T.items[5].disabled = !T.have;
+    T.items[2].checked = T.smooth;
+    T.items[4].disabled = T.spot < 0;
+    T.items[6].disabled = !T.have;
 }
 static void act_mirror(void *a) { (void)a; T.mirror = !T.mirror; plat_setting_set("th_mirror", T.mirror); T.spot = -1; orient(false); render(); place_marks(); readouts(); set_view(); }
 static void act_flip(void *a) { (void)a; T.flip = !T.flip; plat_setting_set("th_flip", T.flip); T.spot = -1; orient(false); render(); place_marks(); readouts(); set_view(); }
+static void act_smooth(void *a) { (void)a; T.smooth = !T.smooth; plat_setting_set("th_smooth", T.smooth); render(); set_view(); }
 static void act_clear_spot(void *a) { (void)a; T.spot = -1; place_marks(); readouts(); set_view(); }
 
 /* snapshot: the picture as a 24-bit BMP and the temperatures as CSV, side by side */
@@ -486,11 +527,13 @@ static void thermal_open(const char *arg)
     T.rng = LV_CLAMP(0, plat_setting_get("th_rng", RNG_AUTO), RNG_N - 1);
     T.mirror = plat_setting_get("th_mirror", 1);
     T.flip = plat_setting_get("th_flip", 1);          /* upside down suits the backpack's mounting (Casey checked) */
+    T.smooth = plat_setting_get("th_smooth", 0) == 1;
     T.spot = -1;
     build_lut();
     int n = 0;
     T.items[n++] = (wm_item_t){ .label = "Mirror", .fn = act_mirror };
     T.items[n++] = (wm_item_t){ .label = "Upside Down", .fn = act_flip };
+    T.items[n++] = (wm_item_t){ .label = "Smoother Picture (Experimental)", .fn = act_smooth };
     T.items[n++] = (wm_item_t){ 0 };
     T.items[n++] = (wm_item_t){ .label = "Clear Spot", .fn = act_clear_spot };
     T.items[n++] = (wm_item_t){ 0 };
