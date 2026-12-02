@@ -13,7 +13,7 @@
 #include "wm_priv.h"
 
 #define MAXLV 3
-#define MAXIT 32
+#define MAXIT 48
 #define ROW_PT 21
 #define MENU_WINDOW 1000
 #define MENU_HELP   1001
@@ -26,7 +26,8 @@ typedef struct {
     wm_item_t it[MAXIT];
     char lab[MAXIT][56];
     lv_obj_t *row[MAXIT];
-    int n, hl, parent_row;
+    lv_obj_t *up, *dn;               /* scroll arrows, for a menu taller than the screen */
+    int n, hl, parent_row, scroll, max_scroll;
     bool icons;
 } level_t;
 
@@ -133,11 +134,112 @@ static lv_obj_t *build_row(level_t *lv, int i)
     return r;
 }
 
+/* ---- scrolling: a menu taller than the screen shows an arrow at the end that has more; holding
+ * a finger on the arrow scrolls that way, a row at a time to start and then smoothly ------------ */
+static lv_timer_t *s_scroll_t;
+static int s_scroll_d = -1, s_scroll_dir;
+static bool s_scrolled;              /* this press scrolled: letting go picks nothing (a row may now be under the finger) */
+static void level_close_from(int d);
+
+static void scroll_stop(void)
+{
+    if (s_scroll_t) { lv_timer_delete(s_scroll_t); s_scroll_t = NULL; }
+    s_scroll_d = -1;
+    s_scroll_dir = 0;
+}
+static void arrows_show(level_t *lv)
+{
+    if (lv->up) lv_obj_set_hidden(lv->up, lv->scroll <= 0);
+    if (lv->dn) lv_obj_set_hidden(lv->dn, lv->scroll >= lv->max_scroll);
+}
+/* Scrolls level d by px (positive shows rows further down). From the arrows (user), the
+ * highlight and any submenu go, since the rows move under the finger. */
+static bool scroll_by(int d, int px, bool user)
+{
+    level_t *lv = &L[d];
+    int to = LV_CLAMP(0, lv->scroll + px, lv->max_scroll);
+    if (to == lv->scroll) return false;
+    lv_obj_scroll_by(lv->panel, 0, lv->scroll - to, LV_ANIM_OFF);
+    lv->scroll = to;
+    arrows_show(lv);
+    if (user) {
+        level_close_from(d + 1);
+        if (lv->hl >= 0) { row_paint(lv, lv->hl, false); lv->hl = -1; }
+    }
+    return true;
+}
+static void scroll_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (s_scroll_d < 0 || s_scroll_d >= s_depth || !scroll_by(s_scroll_d, s_scroll_dir * PT(5), true)) scroll_stop();
+}
+/* which arrow of level d is under p: -1 up, 1 down, 0 neither */
+static int arrow_at(const level_t *lv, lv_point_t p)
+{
+    lv_obj_t *a[2] = { lv->up, lv->dn };
+    for (int k = 0; k < 2; k++) {
+        if (!a[k] || lv_obj_is_hidden(a[k])) continue;
+        lv_area_t r;
+        lv_obj_get_coords(a[k], &r);
+        if (p.x >= r.x1 && p.x <= r.x2 && p.y >= r.y1 && p.y <= r.y2) return k ? 1 : -1;
+    }
+    return 0;
+}
+/* the finger is at p: scroll while it's on an arrow */
+static void scroll_hover(lv_point_t p)
+{
+    for (int d = s_depth - 1; d >= 0; d--) {
+        lv_area_t a;
+        lv_obj_get_coords(L[d].panel, &a);
+        if (p.x < a.x1 || p.x > a.x2 || p.y < a.y1 || p.y > a.y2) continue;
+        int dir = arrow_at(&L[d], p);
+        if (!dir) break;
+        if (s_scroll_d == d && s_scroll_dir == dir) return;
+        scroll_stop();
+        s_scroll_d = d;
+        s_scroll_dir = dir;
+        s_scrolled = true;
+        scroll_by(d, dir * PT(ROW_PT), true);          /* a tap moves a row */
+        s_scroll_t = lv_timer_create(scroll_tick, 40, NULL);
+        return;
+    }
+    scroll_stop();
+}
+/* keeps row i of level d clear of the arrows (keyboard, a pop-up's current item, dragging) */
+static void scroll_into_view(int d, int i)
+{
+    level_t *lv = &L[d];
+    if (!lv->max_scroll || !lv->row[i]) return;
+    for (int k = 0; k < 2; k++) {                       /* twice: an arrow may appear or go */
+        lv_area_t pa, r;
+        lv_obj_get_coords(lv->panel, &pa);
+        lv_obj_get_coords(lv->row[i], &r);
+        int top = pa.y1 + ui_line() + PT(3) + (lv->scroll > 0 ? PT(ROW_PT) : 0);
+        int bot = pa.y2 - ui_line() - PT(3) - (lv->scroll < lv->max_scroll ? PT(ROW_PT) : 0);
+        if (r.y1 < top) scroll_by(d, r.y1 - top, false);
+        else if (r.y2 > bot) scroll_by(d, r.y2 - bot, false);
+        else break;
+    }
+}
+static lv_obj_t *arrow_make(lv_obj_t *panel, bool up)
+{
+    lv_obj_t *a = wm__plain(panel, 0, 0, 10, PT(ROW_PT) + PT(3), C_MENU);
+    lv_obj_set_floating(a, true);                       /* stays put while the rows scroll */
+    lv_obj_set_width(a, LV_PCT(100));
+    lv_obj_align(a, up ? LV_ALIGN_TOP_MID : LV_ALIGN_BOTTOM_MID, 0, up ? -PT(3) : PT(3));
+    lv_obj_t *g = ui_glyph(a, up ? UI_GLYPH_UP : UI_GLYPH_DOWN, 11, 11);
+    lv_obj_set_style_text_color(g, lv_color_hex(C_INK), 0);
+    lv_obj_center(g);
+    return a;
+}
+
 static void level_close_from(int d)
 {
+    if (s_scroll_d >= d) scroll_stop();
     for (int k = s_depth - 1; k >= d; k--) {
         if (L[k].panel) { lv_obj_delete(L[k].panel); L[k].panel = NULL; }
         if (L[k].shadow) { lv_obj_delete(L[k].shadow); L[k].shadow = NULL; }
+        L[k].up = L[k].dn = NULL;                       /* went with the panel */
     }
     if (d < s_depth) s_depth = d;
 }
@@ -199,6 +301,18 @@ static lv_obj_t *level_open(int d, const wm_item_t *items, int n, int x, int y, 
     for (int i = 0; i < lv->n; i++) if (lv->row[i]) lv_obj_set_width(lv->row[i], LV_PCT(100));
     lv_obj_update_layout(m);
     int w = lv_obj_get_width(m), h = lv_obj_get_height(m), sw = PT(ui_screen_w()), sh = PT(ui_screen_h());
+    int room = sh - PT(2) - (PT(MENU_PT) - ui_hair());
+    lv->scroll = lv->max_scroll = 0;
+    lv->up = lv->dn = NULL;
+    if (h > room) {                                     /* taller than the screen: it scrolls */
+        lv->max_scroll = h - room;
+        h = room;
+        lv_obj_set_height(m, h);
+        lv->up = arrow_make(m, true);
+        lv->dn = arrow_make(m, false);
+        lv_obj_update_layout(m);
+        arrows_show(lv);
+    }
     if (x + w > sw - PT(2)) x = sw - w - PT(2);
     if (x < 0) x = 0;
     if (y + h > sh - PT(2)) y = sh - h - PT(2);
@@ -219,6 +333,7 @@ static void set_hl(int d, int i)
     if (lv->hl >= 0) row_paint(lv, lv->hl, false);
     lv->hl = i;
     if (i >= 0) {
+        scroll_into_view(d, i);
         row_paint(lv, i, true);
         plat_sound("menu");
     }
@@ -252,6 +367,7 @@ static bool hit(lv_point_t p, int *d_out, int *i_out)
         if (p.x < a.x1 || p.x > a.x2 || p.y < a.y1 || p.y > a.y2) continue;
         *d_out = d;
         *i_out = -1;
+        if (arrow_at(&L[d], p)) return true;          /* the rows under an arrow are out of reach */
         for (int i = 0; i < L[d].n; i++) {
             if (!L[d].row[i]) continue;
             lv_area_t r;
@@ -310,6 +426,7 @@ static void track(lv_point_t p)
 {
     int dx = p.x - s_p0.x, dy = p.y - s_p0.y;
     if (dx * dx + dy * dy > PT(5) * PT(5)) s_moved = true;
+    scroll_hover(p);
     int d, i;
     if (hit(p, &d, &i)) {
         if (i >= 0) set_hl(d, i);
@@ -329,6 +446,8 @@ static void track(lv_point_t p)
 
 static void release(lv_point_t p, bool lost)
 {
+    scroll_stop();
+    if (s_scrolled) { s_scrolled = false; return; }
     int d, i;
     uint32_t held = lv_tick_elaps(s_t0);
     if (!lost && hit(p, &d, &i) && i >= 0 && !L[d].it[i].sub) {
@@ -363,6 +482,7 @@ static void blocker_event(lv_event_t *e)
         s_t0 = lv_tick_get();
         s_moved = false;
         int d, i;
+        scroll_hover(p);
         if (hit(p, &d, &i)) { s_from_menu = true; if (i >= 0) set_hl(d, i); return; }
         intptr_t idx;
         lv_obj_t *t = p.y < PT(MENU_PT) && s_title ? title_at(p, &idx) : NULL;
@@ -807,7 +927,7 @@ void wm__menubar_build(void)
     wm__menubar_refresh();
 }
 
-void wm__menus_reset(void) { s_blocker = NULL; s_title = NULL; s_depth = 0; s_pick = NULL; if (s_idle) { lv_timer_delete(s_idle); s_idle = NULL; } }
+void wm__menus_reset(void) { scroll_stop(); s_blocker = NULL; s_title = NULL; s_depth = 0; s_pick = NULL; if (s_idle) { lv_timer_delete(s_idle); s_idle = NULL; } }
 
 /* keyboard: arrows move, Enter picks, Esc closes */
 bool wm__menus_key(uint32_t key)

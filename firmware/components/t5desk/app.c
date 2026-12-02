@@ -16,7 +16,7 @@
 #include "src/misc/lv_text_private.h"   /* lv_text_get_width, for tile names */
 #include "t5desk/widgets.h"
 
-#define MAX_APPS 32
+#define MAX_APPS 64
 static const app_t *s_apps[MAX_APPS];
 static int s_n;
 
@@ -128,13 +128,13 @@ static int apps_sorted(unsigned char place, const app_t **out, int max)
     qsort(out, n, sizeof out[0], by_name);
     return n;
 }
-static wm_item_t s_app_items[24];
+static wm_item_t s_app_items[48];
 static wm_menu_t s_apps_menu;
 static void build_system_menu(void)
 {
     native_scan();
-    const app_t *list[24];
-    int na = apps_sorted(APP_APPLICATION, list, 24);
+    const app_t *list[48];
+    int na = apps_sorted(APP_APPLICATION, list, 48);
     for (int i = 0; i < na; i++) s_app_items[i] = (wm_item_t){ .label = list[i]->name, .fn = sys_open, .arg = (void *)list[i]->id, .icon = list[i]->icon };
     s_apps_menu = (wm_menu_t){ "Applications", s_app_items, na };
     wm_item_t it[32];
@@ -210,8 +210,8 @@ static void launcher_open(const char *arg)
     wm_win_cfg_t c = { .title = "Applications", .x = -1, .w = 520, .h = 300, .resizable = true, .app_name = "Desktop",
                        .on_close = launcher_closed, .on_key = launcher_key };
     s_launcher = wm_window(&c);
-    const app_t *list[24];
-    int na = apps_sorted(APP_APPLICATION, list, 24);
+    const app_t *list[48];
+    int na = apps_sorted(APP_APPLICATION, list, 48);
     lv_obj_t *col = lv_obj_create(wm_content(s_launcher));
     lv_obj_remove_style_all(col);
     lv_obj_set_size(col, LV_PCT(100), LV_PCT(100));

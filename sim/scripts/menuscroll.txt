@@ -1,0 +1,20 @@
+# A menu taller than the screen scrolls: arrows at the ends; a tap on one moves a row, holding scrolls on.
+# Letting go after a scroll picks nothing, even with a row now under the finger.
+wait 1500
+tap 30 18
+wait 400
+tap 130 473
+wait 400
+shot m01-apps-top
+tap 500 696
+wait 300
+shot m02-scrolled-down
+tap 500 62
+wait 300
+shot m03-scrolled-up
+key up
+wait 300
+shot m04-key-wraps-to-last
+key esc
+wait 300
+shot m05-closed
