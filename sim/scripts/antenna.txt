@@ -1,0 +1,20 @@
+# Network panel: the external antenna checkbox asks first
+wait 1500
+open panels network
+wait 3500
+shot a01-panel
+tap 118 219
+wait 400
+shot a02-warning
+tap 622 439
+wait 400
+shot a03-canceled
+tap 118 219
+wait 400
+tap 833 439
+wait 400
+shot a04-external
+# off again needs no question, and leaves the saved setting as it was
+tap 118 219
+wait 400
+shot a05-builtin

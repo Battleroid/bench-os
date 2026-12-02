@@ -521,7 +521,7 @@ static void touch_build(void)
  * secured network), forgetting a saved one. Refreshes twice a second while open. */
 #define NET_ROWS 16
 static PSRAM_BSS struct {
-    lv_obj_t *on, *state, *detail, *list, *rows[NET_ROWS], *join, *forget, *rescan;
+    lv_obj_t *on, *state, *detail, *list, *rows[NET_ROWS], *join, *forget, *rescan, *ant;
     plat_wifi_ap_t ap[NET_ROWS];
     int n, sel;
     char sig[NET_ROWS * 40];                 /* what the list shows, to rebuild only on change */
@@ -665,6 +665,26 @@ static void on_wifi_on(lv_event_t *e)
     if (on) plat_wifi_scan();
 }
 static void on_rescan(lv_event_t *e) { (void)e; plat_wifi_scan(); }
+/* The external antenna: only after a warning, since with nothing on the connector the radio
+ * barely reaches anything. Turning it back off needs no question. */
+static void ant_answer(int b, void *arg)
+{
+    (void)arg;
+    bool ext = b == 1;
+    if (ext) { plat_setting_set("wifi_ext_ant", 1); plat_wifi_antenna(true); }
+    if (N.ant) ui_check_set(N.ant, ext);           /* the panel may have closed meanwhile */
+}
+static void on_ant(lv_event_t *e)
+{
+    lv_obj_t *c = lv_event_get_current_target_obj(e);
+    if (!ui_check_get(c)) { plat_setting_set("wifi_ext_ant", 0); plat_wifi_antenna(false); return; }
+    ui_check_set(c, false);                          /* stays off until the warning is answered */
+    static const char *const btns[] = { "Cancel", "Use External" };
+    wm_alert_kind(WM_CAUTION, "Is an external antenna attached?",
+                  "Only turn this on with an antenna screwed onto the Tab5's antenna connector. Without one, "
+                  "Wi-Fi and Bluetooth will barely reach anything, and the radio sends its power into an open connector.",
+                  btns, 2, 0, ant_answer, NULL);
+}
 static void start_join(const char *ssid, const char *pass, bool remember)
 {
     plat_wifi_join(ssid, pass, remember);
@@ -748,6 +768,9 @@ static void network_build(void)
     lv_obj_set_width(st, LV_SIZE_CONTENT);
     N.state = ui_label(st, "", T5F_UI, C_INK);
     N.detail = ui_label(st, "", T5F_META, C_INK2);
+    N.ant = ui_check(g, "Use the external antenna", plat_setting_get("wifi_ext_ant", 0), on_ant, NULL);
+    wm_help(N.ant, "External antenna", "Sends Wi-Fi and Bluetooth through the antenna connector instead of the built-in antenna. "
+                                       "Only for when an external antenna is attached.");
     g = ui_group(b, "Networks", false);
     lv_obj_t *box = lv_obj_create(g);
     lv_obj_remove_style_all(box);

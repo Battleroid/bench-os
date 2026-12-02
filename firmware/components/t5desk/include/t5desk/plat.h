@@ -117,6 +117,7 @@ int plat_wifi_results(plat_wifi_ap_t *out, int max);    /* strongest first */
 void plat_wifi_join(const char *ssid, const char *pass, bool remember);
 void plat_wifi_leave(void);
 void plat_wifi_forget(const char *ssid);
+void plat_wifi_antenna(bool external);   /* the radio's RF switch: the built-in antenna, or the external connector (Wi-Fi and Bluetooth both) */
 
 /* The USB-A port's serial device (a Meshtastic node), one user at a time. read waits up to
  * timeout_ms and returns the bytes it got, or -1 once the device has gone. */

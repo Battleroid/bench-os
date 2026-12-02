@@ -237,6 +237,7 @@ bool plat_power_off(void) { return t5_power_soft_off(T5_OFF_USER, false) == T5_O
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "t5_wifi/wifi.h"
+#include "t5_bsp/xpin.h"
 void plat_wifi_status(plat_wifi_status_t *s)
 {
     t5_wifi_status_t w;
@@ -284,6 +285,7 @@ int plat_wifi_results(plat_wifi_ap_t *out, int max)
 void plat_wifi_join(const char *ssid, const char *pass, bool remember) { t5_wifi_connect(ssid, pass, remember); }
 void plat_wifi_leave(void) { t5_wifi_disconnect(); }
 void plat_wifi_forget(const char *ssid) { t5_wifi_forget(ssid); }
+void plat_wifi_antenna(bool external) { t5_xpin_output(T5_XP_RF_ANT_SEL, external); }   /* RF_PTH_L_INT_H_EXT: high is the external connector */
 
 static t5_usb_serial_t *s_usbser;
 bool plat_usbser_present(void) { return t5_usb_serial_present(); }

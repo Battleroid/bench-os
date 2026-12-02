@@ -285,6 +285,7 @@ void plat_wifi_status(plat_wifi_status_t *s)
     snprintf(s->error, sizeof s->error, "%s", W.error);
     snprintf(s->c6, sizeof s->c6, "1.4.1");
 }
+void plat_wifi_antenna(bool external) { (void)external; }
 void plat_wifi_enable(bool on) { W.on = on; if (!on) { W.state = PW_IDLE; W.scanned = false; } }
 void plat_wifi_scan(void) { if (W.on) W.scan_done = sim_ms() + 2000; }
 bool plat_wifi_scanning(void) { wifi_step(); return W.scan_done != 0; }

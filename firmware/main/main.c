@@ -149,6 +149,7 @@ void app_main(void)
     step("desktop", t5_ui_sync(build, NULL, 8000));
     t5_display_set_brightness(plat_setting_get("bright", 80));
     t5_ui_reveal();                                          /* backlight on once the first frame is drawn */
+    plat_wifi_antenna(plat_setting_get("wifi_ext_ant", 0));  /* boot defaults chose the built-in one */
     step("wifi", t5_wifi_init());                            /* after NVS (settings above) and the SD card */
     plat_sound("startup");
     console_start();

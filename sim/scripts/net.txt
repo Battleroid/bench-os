@@ -3,7 +3,7 @@ wait 1500
 open panels network
 wait 3500
 shot n01-networks
-tap 215 294
+tap 215 341
 wait 300
 tap 770 613
 wait 500
@@ -15,10 +15,10 @@ wait 600
 shot n03-joining
 wait 2500
 shot n04-joined
-tap 215 338
+tap 215 385
 wait 300
 tap 770 613
 wait 2000
-tap 215 294
+tap 215 341
 wait 3000
 shot n05-saved
