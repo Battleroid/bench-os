@@ -42,7 +42,7 @@ static PSRAM_BSS struct {
     int n_updates;
     float rate, lo_t, hi_t;
     int pal, rng, spot;                     /* spot: index into d, -1 none */
-    bool frozen, mirror, flip, have, smooth;  /* smooth: the experimental doubled picture */
+    bool frozen, mirror, flip, have, smooth, steady;   /* experimental: the doubled picture, the averaged one */
     uint16_t lut[256];
     uint8_t pal888[256][3];                 /* the same palette, for GIFs */
     char saved[64];
@@ -258,14 +258,22 @@ static void readouts(void)
 
 /* the sensor's picture, turned the way it's shown. Each pixel is eased toward its new value to
  * hide the sensor's noise (a few tenths of a degree, in a chess pattern), but a real change of
- * more than 1.5 degrees shows at once, so a moving hand doesn't smear. */
+ * more than 1.5 degrees shows at once, so a moving hand doesn't smear.
+ * "Steady Picture" (experimental) goes further: each pixel shows the plain average of its last
+ * pictures, up to about a second's worth (2 to 16), starting over at a real change. Still things
+ * get much quieter; anything that moves is as sharp as before. Averaging faster readings wouldn't
+ * do better than a slower rate (each faster reading is noisier), so it averages over time instead. */
+static PSRAM_BSS uint8_t s_n[TW * TH];          /* Steady Picture: how many pictures each average holds */
 static void orient(bool smooth)
 {
+    int keep = T.steady ? LV_CLAMP(2, T.hz, 16) : 0;
     for (int y = 0; y < TH; y++)
         for (int x = 0; x < TW; x++) {
-            int sx = T.mirror ? TW - 1 - x : x, sy = T.flip ? TH - 1 - y : y;
-            float v = T.raw[sy * TW + sx], *o = &T.d[y * TW + x];
-            *o = smooth && fabsf(v - *o) < 1.5f ? *o * 0.55f + v * 0.45f : v;
+            int sx = T.mirror ? TW - 1 - x : x, sy = T.flip ? TH - 1 - y : y, i = y * TW + x;
+            float v = T.raw[sy * TW + sx], *o = &T.d[i];
+            if (!smooth || fabsf(v - *o) >= 1.5f) { *o = v; s_n[i] = 1; }
+            else if (keep) { if (s_n[i] < keep) s_n[i]++; *o += (v - *o) / s_n[i]; }
+            else *o = *o * 0.55f + v * 0.45f;
         }
 }
 
@@ -392,12 +400,14 @@ static void set_view(void)
     T.items[0].checked = T.mirror;
     T.items[1].checked = T.flip;
     T.items[2].checked = T.smooth;
-    T.items[4].disabled = T.spot < 0;
-    T.items[6].disabled = !T.have;
+    T.items[3].checked = T.steady;
+    T.items[5].disabled = T.spot < 0;
+    T.items[7].disabled = !T.have;
 }
 static void act_mirror(void *a) { (void)a; T.mirror = !T.mirror; plat_setting_set("th_mirror", T.mirror); T.spot = -1; orient(false); render(); place_marks(); readouts(); set_view(); }
 static void act_flip(void *a) { (void)a; T.flip = !T.flip; plat_setting_set("th_flip", T.flip); T.spot = -1; orient(false); render(); place_marks(); readouts(); set_view(); }
 static void act_smooth(void *a) { (void)a; T.smooth = !T.smooth; plat_setting_set("th_smooth", T.smooth); render(); set_view(); }
+static void act_steady(void *a) { (void)a; T.steady = !T.steady; plat_setting_set("th_steady", T.steady); set_view(); }
 static void act_clear_spot(void *a) { (void)a; T.spot = -1; place_marks(); readouts(); set_view(); }
 
 /* snapshot: the picture as a 24-bit BMP and the temperatures as CSV, side by side */
@@ -528,12 +538,14 @@ static void thermal_open(const char *arg)
     T.mirror = plat_setting_get("th_mirror", 1);
     T.flip = plat_setting_get("th_flip", 1);          /* upside down suits the backpack's mounting (Casey checked) */
     T.smooth = plat_setting_get("th_smooth", 0) == 1;
+    T.steady = plat_setting_get("th_steady", 0) == 1;
     T.spot = -1;
     build_lut();
     int n = 0;
     T.items[n++] = (wm_item_t){ .label = "Mirror", .fn = act_mirror };
     T.items[n++] = (wm_item_t){ .label = "Upside Down", .fn = act_flip };
     T.items[n++] = (wm_item_t){ .label = "Smoother Picture (Experimental)", .fn = act_smooth };
+    T.items[n++] = (wm_item_t){ .label = "Steady Picture (Experimental)", .fn = act_steady };
     T.items[n++] = (wm_item_t){ 0 };
     T.items[n++] = (wm_item_t){ .label = "Clear Spot", .fn = act_clear_spot };
     T.items[n++] = (wm_item_t){ 0 };
