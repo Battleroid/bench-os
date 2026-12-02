@@ -280,7 +280,7 @@ static esp_err_t h_thermal(httpd_req_t *r)
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
     char b[200];
     if (!seq) { heap_caps_free(px); return httpd_resp_sendstr(r, "{\"seq\":0}"); }
-    bool mir = plat_setting_get("th_mirror", 0), flip = plat_setting_get("th_flip", 1);
+    bool mir = plat_setting_get("th_mirror", 1), flip = plat_setting_get("th_flip", 1);
     snprintf(b, sizeof b, "{\"seq\":%lu,\"w\":%d,\"h\":%d,\"unit\":\"%s\",\"ambient\":%.1f,\"fps\":%d,\"limited\":%s,\"px\":[",
              (unsigned long)seq, PLAT_THERMAL_W, PLAT_THERMAL_H, tsdb_temp_unit(), (double)tsdb_temp(ta),
              plat_thermal_rate(0, NULL) / 2, limited ? "true" : "false");
